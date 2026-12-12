@@ -1,0 +1,8 @@
+# credenciales
+.env
+# GTFS originales (se descargan de Mobility Database, ver README)
+data/raw/
+# datos antiguos de un solo día (ya no se usan)
+web/data/day.js
+__pycache__/
+.DS_Store
