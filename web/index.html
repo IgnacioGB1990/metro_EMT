@@ -28,13 +28,23 @@
   #panel.hidden { opacity:0; pointer-events:none; }
   canvas#view { touch-action:none; }
   #sheetbar { display:none; }
+  #destgo { display:none; flex:none; align-items:center; height:30px; padding:0 12px; border-radius:8px; border:0;
+    background:#4f8cff; color:#fff; font:600 14px -apple-system, "Segoe UI", Inter, sans-serif; cursor:pointer; }
   /* phones: the panel becomes a bottom sheet; tap the bar to open / close it */
   @media (max-width: 700px) {
-    #panel { left:0; right:0; top:auto; bottom:0; width:auto; border-radius:16px 16px 0 0; border-bottom:0;
-      padding:4px 14px calc(12px + env(safe-area-inset-bottom)); max-height:62vh; transition:max-height .25s ease; }
-    #panel.collapsed { max-height:var(--collapsed, 220px); overflow:hidden; }
-    #sheetbar { display:block; width:100%; height:20px; margin:0 0 2px; padding:0; border:0; background:none; cursor:pointer; }
-    #sheetbar span { display:block; width:42px; height:5px; border-radius:3px; background:var(--dim); opacity:.55; margin:6px auto 0; }
+    /* open: the whole screen; closed: down to the Bus / Metro buttons */
+    #panel { left:0; right:0; top:0; bottom:0; width:auto; max-height:none; border-radius:0; border:0;
+      padding:calc(4px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); background:var(--card); }
+    #panel.collapsed { top:auto; max-height:var(--collapsed, 220px); overflow:hidden; border-radius:16px 16px 0 0;
+      border-top:1px solid var(--line); padding-top:4px; background:var(--panel); }
+    #sheetbar { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:30px; margin:0 0 4px; padding:0;
+      border:0; background:none; color:var(--dim); font:600 12px -apple-system, "Segoe UI", Inter, sans-serif; cursor:pointer; }
+    #sheetbar .chev { width:18px; height:18px; transition:transform .2s; }
+    #panel.collapsed #sheetbar .chev { transform:rotate(180deg); }
+    #sheetbar .lbl::after { content:'Ocultar panel'; }
+    #panel.collapsed #sheetbar .lbl::after { content:'Ver panel'; }
+    #destgo { display:inline-flex; }
+    #helpline { display:none; }
     #ptitle h1 { font-size:18px; }
     #ptitle #psub { margin-bottom:6px; }
     #tlabel { font-size:22px; }
@@ -192,7 +202,7 @@
 
 <button id="panelhint" title="Mostrar el panel">Pulsa <kbd>H</kbd> para ver el panel</button>
 <div id="panel">
-  <button id="sheetbar" aria-label="Abrir o cerrar el panel"><span></span></button>
+  <button id="sheetbar" aria-label="Abrir o cerrar el panel"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl"></span></button>
   <div id="ptitle"><h1>¿Qué pasa por Madrid?</h1><div id="psub"></div></div>
   <div class="row" style="flex-wrap:nowrap;gap:8px">
     <span id="tlabel" style="margin-left:0">--:--:--</span>
@@ -213,6 +223,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-3.9 0-7 3-7 6.9 0 5.2 7 13.1 7 13.1s7-7.9 7-13.1C19 5 15.9 2 12 2z" fill="#ff7a1a"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg>
       <input id="destq" type="text" placeholder="Hasta: ¿a dónde vas? Calle y número" autocomplete="off" spellcheck="false">
       <button id="destx" class="mini" title="Quitar destino" hidden>×</button>
+      <button id="destgo" title="Buscar la ruta">Buscar</button>
     </div>
     <div id="destsug"></div>
     <div id="destinfo"></div>
@@ -233,7 +244,7 @@
     <div class="small" id="businfo">Pulsa una línea (o un autobús en el mapa) para ver su recorrido.</div>
   </div>
   <div class="sep"></div>
-  <div class="small">Arrastra para mover · rueda para zoom · H oculta el panel</div>
+  <div class="small" id="helpline">Arrastra para mover · rueda para zoom · H oculta el panel</div>
 </div>
 
 <div id="tip"></div>
@@ -1323,6 +1334,7 @@ function pickSug(k) {
     $(F.q).focus(); sugIdx = 0; renderSug();
     return;
   }
+  if (isSheet()) { $(FIELD[sugField].q).blur(); setSheet(false); }   // phone: show the map with the route
   $(FIELD[sugField].q).value = o.text;
   $(FIELD[sugField].sug).classList.remove('show');
   if (sugField === 'from') setOrig(ADDR.x[o.i], ADDR.y[o.i], o.text);
@@ -1656,6 +1668,7 @@ function legPoints(L) {
 }
 function focusLeg(i) {                  // click on a step: highlight it on the map and frame it
   TRIP.focus = TRIP.focus === i ? null : i;
+  setSheet(false);
   if (TRIP.focus == null) frameTrip();
   else frameBox(legPoints(TRIP.legs[i]));
   renderDestInfo();
@@ -2422,12 +2435,19 @@ function setSheet(open) {
   if (!isSheet()) return;
   fitSheet();
   $('panel').classList.toggle('collapsed', !open);
-  setTimeout(() => { dirtyBase = true; }, 280);
+  dirtyBase = true;
 }
 if (isSheet()) { fitSheet(); $('panel').classList.add('collapsed'); }
 addEventListener('resize', () => { if (isSheet()) fitSheet(); else $('panel').classList.remove('collapsed'); });
 $('sheetbar').onclick = () => setSheet($('panel').classList.contains('collapsed'));
 for (const id of ['fromq', 'destq', 'busq']) $(id).addEventListener('focus', () => setSheet(true));
+$('destgo').onmousedown = e => e.preventDefault();          // keep the suggestions open while tapping
+$('destgo').onclick = () => {                             // phone: «Buscar» = pick the highlighted suggestion
+  sugField = 'to';
+  if (!sugItems.length || document.activeElement !== $('destq')) renderSug();
+  if (sugItems.length) pickSug(Math.min(sugIdx, sugItems.length - 1));
+  else $('destq').focus();
+};
 for (const f of ['from', 'to']) {
   const q = $(FIELD[f].q), box = $(FIELD[f].sug);
   q.addEventListener('input', () => { sugField = f; q.classList.remove('me'); sugIdx = 0; renderSug(); });
