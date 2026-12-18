@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Madrid en movimiento · Metro y EMT</title>
+<title>¿Qué pasa por Madrid? · Metro y EMT en directo</title>
 <meta name="description" content="Todos los trenes de Metro de Madrid y los autobuses de la EMT moviéndose en el mapa, a la hora actual: próximos trenes por estación, llegadas en tiempo real de la EMT y cómo llegar en metro o bus.">
 <meta name="theme-color" content="#07090d">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Madrid en movimiento · Metro y EMT">
+<meta property="og:title" content="¿Qué pasa por Madrid? · Metro y EMT en directo">
 <meta property="og:description" content="Metro de Madrid y EMT en directo sobre el mapa, a partir de sus horarios GTFS y la API de la EMT.">
 <meta property="og:url" content="https://quepasapormadrid.igbdata.com/">
 <meta name="twitter:card" content="summary">
@@ -193,7 +193,7 @@
 <button id="panelhint" title="Mostrar el panel">Pulsa <kbd>H</kbd> para ver el panel</button>
 <div id="panel">
   <button id="sheetbar" aria-label="Abrir o cerrar el panel"><span></span></button>
-  <div id="ptitle"><h1>Madrid en movimiento</h1><div id="psub"></div></div>
+  <div id="ptitle"><h1>¿Qué pasa por Madrid?</h1><div id="psub"></div></div>
   <div class="row" style="flex-wrap:nowrap;gap:8px">
     <span id="tlabel" style="margin-left:0">--:--:--</span>
     <button id="me" style="margin-left:auto" title="Mi ubicación: mostrarla y centrar el mapa en ella">📍</button>
@@ -2151,7 +2151,7 @@ function drawHUD() {
 
   c.fillStyle = TH.text;
   c.font = `700 ${40 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
-  c.fillText('Madrid en movimiento', pad, pad + 34 * u);
+  c.fillText('¿Qué pasa por Madrid?', pad, pad + 34 * u);
   c.fillStyle = TH.dim;
   c.font = `400 ${21 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
   c.fillText(subtitle(), pad, pad + 68 * u);
