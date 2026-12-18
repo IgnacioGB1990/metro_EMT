@@ -4,34 +4,76 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Madrid en movimiento · Metro y EMT</title>
+<meta name="description" content="Todos los trenes de Metro de Madrid y los autobuses de la EMT moviéndose en el mapa, a la hora actual: próximos trenes por estación, llegadas en tiempo real de la EMT y cómo llegar en metro o bus.">
+<meta name="theme-color" content="#07090d">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Madrid en movimiento · Metro y EMT">
+<meta property="og:description" content="Metro de Madrid y EMT en directo sobre el mapa, a partir de sus horarios GTFS y la API de la EMT.">
+<meta property="og:url" content="https://quepasapormadrid.igbdata.com/">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="https://quepasapormadrid.igbdata.com/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307090d'/%3E%3Cpath d='M5 22 C11 8 21 26 27 10' stroke='%23e2001a' stroke-width='3.2' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16.5' r='3.6' fill='%23fff'/%3E%3C/svg%3E">
 <style>
-  :root { --bg:#07090d; --panel:rgba(14,18,25,.88); --line:rgba(255,255,255,.09); --txt:#e6ebf2; --dim:#8a96a8; --acc:#8fc8ff; }
+  :root { --bg:#07090d; --panel:rgba(14,18,25,.88); --card:rgba(12,15,21,.96); --line:rgba(255,255,255,.09); --txt:#e6ebf2; --dim:#8a96a8;
+    --acc:#8fc8ff; --ctl:rgba(255,255,255,.06); --ctl2:rgba(255,255,255,.12); }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); overflow:hidden;
     font:13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
   #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
   canvas#view { display:block; cursor:grab; background:var(--bg); }
   canvas#view.drag { cursor:grabbing; }
-  #panel { position:fixed; top:14px; right:14px; width:290px; background:var(--panel); border:1px solid var(--line);
+  #panel { position:fixed; top:14px; left:14px; width:290px; background:var(--panel); border:1px solid var(--line);
     border-radius:12px; padding:14px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); transition:opacity .2s; }
+  #panel { max-height:calc(100vh - 28px); overflow-y:auto; overscroll-behavior:contain; }
   #panel.hidden { opacity:0; pointer-events:none; }
+  canvas#view { touch-action:none; }
+  #sheetbar { display:none; }
+  /* phones: the panel becomes a bottom sheet; tap the bar to open / close it */
+  @media (max-width: 700px) {
+    #panel { left:0; right:0; top:auto; bottom:0; width:auto; border-radius:16px 16px 0 0; border-bottom:0;
+      padding:4px 14px calc(12px + env(safe-area-inset-bottom)); max-height:62vh; transition:max-height .25s ease; }
+    #panel.collapsed { max-height:var(--collapsed, 220px); overflow:hidden; }
+    #sheetbar { display:block; width:100%; height:20px; margin:0 0 2px; padding:0; border:0; background:none; cursor:pointer; }
+    #sheetbar span { display:block; width:42px; height:5px; border-radius:3px; background:var(--dim); opacity:.55; margin:6px auto 0; }
+    #ptitle h1 { font-size:18px; }
+    #ptitle #psub { margin-bottom:6px; }
+    #tlabel { font-size:22px; }
+    #counts { margin:4px 0 2px; }
+    #destq, #fromq, #busq { font-size:16px; }          /* 16 px: iOS does not zoom in on focus */
+    #stcard { left:8px !important; right:8px; top:calc(8px + env(safe-area-inset-top)) !important; width:auto; max-height:45vh; overflow:auto; }
+    #panelhint { top:calc(10px + env(safe-area-inset-top)); }
+    #toast { top:auto; bottom:210px; }
+    .small { font-size:11.5px; }
+  }
+  #panelhint { position:fixed; top:14px; left:50%; transform:translateX(-50%); display:none; z-index:5;
+    background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:6px 14px; color:var(--dim);
+    font:500 12px -apple-system, "Segoe UI", Inter, sans-serif; cursor:pointer; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  #panelhint.show { display:block; }
+  #panelhint:hover { color:var(--txt); }
+  #panelhint kbd { font:600 11px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; margin:0 2px; color:var(--txt); }
+  #ptitle h1 { margin:0; font-size:21px; font-weight:700; letter-spacing:-.01em; line-height:1.15; }
+  #ptitle #psub { margin:2px 0 10px; font-size:12.5px; color:var(--dim); }
   #panel h2 { margin:0 0 2px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
   .row { display:flex; gap:6px; align-items:center; margin:8px 0; flex-wrap:wrap; }
   .sep { height:1px; background:var(--line); margin:12px -14px; }
-  button, select { font:inherit; color:var(--txt); background:rgba(255,255,255,.06); border:1px solid var(--line);
+  button, select { font:inherit; color:var(--txt); background:var(--ctl); border:1px solid var(--line);
     border-radius:7px; padding:5px 9px; cursor:pointer; }
-  button:hover, select:hover { background:rgba(255,255,255,.12); }
+  button:hover, select:hover { background:var(--ctl2); }
   button.on { background:var(--acc); color:#06121f; border-color:var(--acc); }
-  #now.live { background:#d63a3a; border-color:#d63a3a; color:#fff; }
+  #now { white-space:nowrap; flex:none; }
+  #now.live { background:#d63a3a; color:#fff; border-radius:6px; padding:3px 8px; font-size:12px; font-weight:600; }
   button.rec { background:#d63a3a; border-color:#d63a3a; color:#fff; }
   #play { width:42px; font-size:15px; }
   input[type=range] { width:100%; accent-color:var(--acc); }
-  #tlabel { font-variant-numeric:tabular-nums; font-size:20px; font-weight:600; margin-left:auto; }
+  #tlabel { font-variant-numeric:tabular-nums; font-size:26px; white-space:nowrap; font-weight:300; letter-spacing:.01em; margin-left:auto; line-height:1; }
+  #counts { display:flex; flex-wrap:wrap; gap:3px 12px; margin:8px 0 4px; font-size:12.5px; }
+  #counts span { display:inline-flex; align-items:center; gap:6px; }
+  #counts i { width:9px; height:9px; border-radius:50%; flex:none; }
   label.chk { display:flex; gap:6px; align-items:center; cursor:pointer; color:var(--txt); }
   .small { font-size:11px; color:var(--dim); }
   .grow { flex:1; }
   .mode { flex:1; display:flex; align-items:center; justify-content:center; gap:7px; padding:8px 10px; font-weight:600; opacity:.45; }
-  .mode.act { opacity:1; background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.25); }
+  .mode.act { opacity:1; background:var(--ctl2); border-color:rgba(255,255,255,.25); }
   .mode svg { width:22px; height:22px; flex:none; }
   .seg { display:flex; margin:8px 0 2px; background:rgba(255,255,255,.05); border:1px solid var(--line); border-radius:8px; padding:3px; gap:3px; }
   .seg button { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; border:none; background:none; color:var(--dim); padding:5px 8px; }
@@ -42,7 +84,42 @@
   button.mini { padding:2px 8px; font-size:11px; }
   #linebox { margin-top:4px; }
   #linebox.off, #busbox.off { display:none; }
-  #busq { width:100%; margin:4px 0 8px; font:inherit; color:var(--txt); background:rgba(255,255,255,.06); border:1px solid var(--line);
+  #dest { margin:8px 0 4px; }
+  .destbox { display:flex; align-items:center; gap:6px; background:var(--ctl); border:1px solid var(--line); border-radius:8px; padding:4px 6px 4px 8px; }
+  .destbox:focus-within { border-color:#ff7a1a; }
+  .destbox svg { width:18px; height:18px; flex:none; }
+  #destq, #fromq { flex:1; min-width:0; font:inherit; color:var(--txt); background:none; border:none; outline:none; padding:4px 0; }
+  #fromq.me { color:#6ea2ff; font-weight:600; }
+  .destbox + .destbox, .sug + .destbox { margin-top:6px; }
+  .destbox .locbtn { flex:none; width:28px; height:26px; padding:0; display:grid; place-items:center; border-radius:6px; }
+  .destbox .locbtn svg { width:17px; height:17px; }
+  .destbox .locbtn.act { background:rgba(79,140,255,.25); border-color:#4f8cff; }
+  #fromsug, #destsug { display:none; margin-top:4px; border:1px solid var(--line); border-radius:8px; overflow:hidden; max-height:240px; overflow-y:auto; background:var(--card); }
+  #fromsug.show, #destsug.show { display:block; }
+  #fromsug .opt, #destsug .opt { padding:7px 10px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; }
+  #fromsug .opt:hover, #fromsug .opt.on, #destsug .opt:hover, #destsug .opt.on { background:var(--ctl2); }
+  #fromsug .opt small, #destsug .opt small { color:var(--dim); white-space:nowrap; }
+  #destinfo { margin-top:6px; }
+  #destinfo .dh { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin:8px 0 3px; }
+  #destinfo .it { display:flex; align-items:center; gap:7px; padding:5px 6px; border-radius:7px; cursor:pointer; font-size:12.5px; }
+  #destinfo .it:hover { background:var(--ctl2); }
+  #destinfo .it.sel { background:rgba(255,122,26,.16); box-shadow:inset 2px 0 0 #ff7a1a; }
+  #destinfo .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #destinfo .ds { color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #destinfo .trip { border:1px solid rgba(79,140,255,.45); background:rgba(79,140,255,.08); border-radius:9px; padding:8px 10px; }
+  #destinfo .trip .tt { font-size:14px; margin-bottom:6px; }
+  #destinfo .trip ol { list-style:none; margin:0 0 6px; padding:0; }
+  #destinfo .trip li { display:flex; gap:8px; align-items:flex-start; font-size:12.5px; padding:4px 6px; margin:0 -6px; border-radius:7px; cursor:pointer; }
+  #destinfo .trip li:hover { background:var(--ctl2); }
+  #destinfo .trip li.on { background:rgba(79,140,255,.22); box-shadow:inset 3px 0 0 #4f8cff; }
+  #destinfo .trip .ic { width:22px; flex:none; display:flex; justify-content:center; }
+  #destinfo .walkbtn { width:100%; margin-top:8px; background:#4f8cff; border-color:#4f8cff; color:#fff; font-weight:600; padding:7px 10px; }
+  #destinfo .chips { display:flex; gap:3px; flex:none; flex-wrap:wrap; }
+  #destinfo .it.col { flex-direction:column; align-items:stretch; gap:4px; }
+  #destinfo .r1 { display:flex; gap:7px; min-width:0; }
+  #destinfo .c { min-width:18px; height:18px; padding:0 3px; border-radius:9px; font-size:10px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  #destinfo .c.b { border-radius:4px; background:#0178BC; color:#fff; }
+  #busq { width:100%; margin:4px 0 8px; font:inherit; color:var(--txt); background:var(--ctl); border:1px solid var(--line);
     border-radius:7px; padding:6px 9px; outline:none; }
   #busq:focus { border-color:#4f8cff; }
   #buslines { display:flex; flex-wrap:wrap; gap:5px; max-height:150px; overflow-y:auto; padding:2px; margin-bottom:6px; }
@@ -68,11 +145,11 @@
   #geoask p { margin:0 0 18px; color:var(--dim); font-size:13px; }
   #geoask .row { justify-content:center; }
   #geoask button.primary { background:#4f8cff; border-color:#4f8cff; color:#fff; font-weight:600; padding:8px 14px; }
-  #toast { position:fixed; left:50%; top:18px; transform:translateX(-50%); background:rgba(14,18,25,.95); border:1px solid var(--line);
+  #toast { position:fixed; left:50%; top:18px; transform:translateX(-50%); background:var(--card); border:1px solid var(--line);
     border-radius:10px; padding:9px 14px; font-size:13px; display:none; z-index:11; max-width:90vw; }
   #toast.show { display:block; }
   #me.on { background:#4f8cff; border-color:#4f8cff; color:#fff; }
-  #stcard { position:fixed; display:none; width:320px; background:rgba(12,15,21,.96); border:1px solid var(--line); border-radius:12px;
+  #stcard { position:fixed; display:none; width:320px; background:var(--card); border:1px solid var(--line); border-radius:12px;
     padding:12px 14px; z-index:5; box-shadow:0 14px 40px rgba(0,0,0,.45); }
   #stcard.show { display:block; }
   #stcard .hd { display:flex; align-items:center; gap:8px; margin-bottom:8px; cursor:grab; user-select:none; -webkit-user-select:none; }
@@ -95,8 +172,12 @@
   #stcard .walk { margin-top:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px;
     color:#cfe0ff; background:rgba(79,140,255,.14); border:1px solid rgba(79,140,255,.4); border-radius:8px; padding:6px 8px; }
   #stcard .walk button { padding:2px 8px; font-size:11px; }
+  #stcard .livehd { display:flex; align-items:center; gap:7px; font-size:11px; font-weight:700; letter-spacing:.06em; color:#3dff8a;
+    margin:2px 0 4px; }
+  #stcard .ldot { width:8px; height:8px; border-radius:50%; background:#3dff8a; box-shadow:0 0 0 0 rgba(61,255,138,.6); animation:ping 1.4s infinite; }
+  @keyframes ping { 70% { box-shadow:0 0 0 8px rgba(61,255,138,0); } 100% { box-shadow:0 0 0 0 rgba(61,255,138,0); } }
   #stcard .foot { margin-top:6px; font-size:11px; color:var(--dim); }
-  #tip { position:fixed; pointer-events:none; background:rgba(10,13,19,.95); border:1px solid var(--line); border-radius:8px;
+  #tip { position:fixed; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:8px;
     padding:6px 9px; font-size:12px; display:none; white-space:nowrap; }
   #tip b { font-weight:600; }
   #help { position:fixed; left:14px; bottom:12px; font-size:11px; color:var(--dim); opacity:.7; }
@@ -109,11 +190,32 @@
 <body>
 <div id="stage"><canvas id="view"></canvas></div>
 
+<button id="panelhint" title="Mostrar el panel">Pulsa <kbd>H</kbd> para ver el panel</button>
 <div id="panel">
+  <button id="sheetbar" aria-label="Abrir o cerrar el panel"><span></span></button>
+  <div id="ptitle"><h1>Madrid en movimiento</h1><div id="psub"></div></div>
+  <div class="row" style="flex-wrap:nowrap;gap:8px">
+    <span id="tlabel" style="margin-left:0">--:--:--</span>
+    <button id="me" style="margin-left:auto" title="Mi ubicación: mostrarla y centrar el mapa en ella">📍</button>
+  </div>
+  <div id="counts"></div>
+  <div class="sep"></div>
   <div class="row" id="modes"></div>
-  <div class="seg" id="style" role="radiogroup" aria-label="Cómo se dibujan los vehículos">
-    <button data-style="dots" role="radio"><svg viewBox="0 0 24 24"><circle cx="7" cy="12" r="3.2" fill="currentColor"/><circle cx="17" cy="8" r="2" fill="currentColor"/><circle cx="15" cy="16.5" r="2" fill="currentColor"/></svg>Puntos</button>
-    <button data-style="icons" role="radio"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="9" height="11" rx="2.5" fill="currentColor"/><rect x="13" y="8" width="9.5" height="6.5" rx="1.6" fill="currentColor"/><circle cx="15.5" cy="16" r="1.5" fill="currentColor"/><circle cx="20" cy="16" r="1.5" fill="currentColor"/></svg>Iconos</button>
+  <div id="dest">
+    <div class="destbox" id="frombox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5" fill="none" stroke="#2fbf71" stroke-width="3.2"/></svg>
+      <input id="fromq" type="text" placeholder="Desde: calle y número" autocomplete="off" spellcheck="false">
+      <button id="fromx" class="mini" title="Quitar origen" hidden>×</button>
+      <button id="fromme" class="locbtn" title="Usar mi ubicación"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="#4f8cff"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <div id="fromsug"></div>
+    <div class="destbox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-3.9 0-7 3-7 6.9 0 5.2 7 13.1 7 13.1s7-7.9 7-13.1C19 5 15.9 2 12 2z" fill="#ff7a1a"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg>
+      <input id="destq" type="text" placeholder="Hasta: ¿a dónde vas? Calle y número" autocomplete="off" spellcheck="false">
+      <button id="destx" class="mini" title="Quitar destino" hidden>×</button>
+    </div>
+    <div id="destsug"></div>
+    <div id="destinfo"></div>
   </div>
   <div id="linebox">
     <div class="row" style="justify-content:space-between;margin-bottom:4px">
@@ -131,27 +233,7 @@
     <div class="small" id="businfo">Pulsa una línea (o un autobús en el mapa) para ver su recorrido.</div>
   </div>
   <div class="sep"></div>
-  <div class="row">
-    <button id="play" title="Reproducir / pausa (espacio)">❚❚</button>
-    <select id="speed" title="Velocidad">
-      <option value="1">1× (real)</option><option value="10">10×</option><option value="30">30×</option>
-      <option value="60" selected>60×</option><option value="120">120×</option><option value="300">300×</option>
-      <option value="600">600×</option><option value="1200">1200×</option>
-    </select>
-    <span id="tlabel">--:--</span>
-  </div>
-  <input type="range" id="time" min="0" max="1" step="1">
-  <div class="row">
-    <select id="day" class="grow" title="Día"></select>
-    <button id="now" title="Volver al día y la hora actuales, a velocidad real">● Ahora</button>
-    <button id="me" title="Mi ubicación: mostrarla y centrar el mapa en ella">📍</button>
-  </div>
-  <div class="row">
-    <button data-t="06:00">06:00</button><button data-t="08:30">08:30</button>
-    <button data-t="14:00">14:00</button><button data-t="19:00">19:00</button><button data-t="24:30">00:30</button>
-  </div>
-  <div class="sep"></div>
-  <div class="small">Arrastra para mover · rueda para zoom · espacio pausa · ← → ±10 min · H oculta el panel</div>
+  <div class="small">Arrastra para mover · rueda para zoom · H oculta el panel</div>
 </div>
 
 <div id="tip"></div>
@@ -180,6 +262,8 @@
 <script src="data/base.js"></script>
 <script src="data/calendar.js"></script>
 <script src="data/walk.js"></script>
+<script src="data/addr.js"></script>
+<script src="data/names.js"></script>
 <script>
 // Which day to show: ?date=AAAA-MM-DD, else today in Madrid. Before 04:00 it is still the previous
 // service day (last trains, night buses), shown as 24:00-28:00 of that day.
@@ -256,9 +340,35 @@ function decodePolys(b64) {
 const ROADS = BASE ? [0, 1, 2, 3].map(c => decodePolys(BASE.roads[c])) : [[], [], [], []];
 const DISTRICTS = BASE ? decodePolys(BASE.districts) : [];
 
+// ---------------------------------------------------------------------------------------------- theme
+// Every colour of the map and the panel comes from here. Data colours (metro lines, EMT badges, highlights)
+// stay the same; the base (ground, streets, text) changes, so the data always reads first.
+const THEMES = {
+  noche:     { name: 'Noche', light: false, bg: '#07090d', roads: ['#2b3443', '#222a36', '#1a212b', '#141a22'], district: '#788caa',
+               text: '#e6ebf2', strong: '#ffffff', dim: '#8a96a8', net: '#8fc8ff', bus: '#cfe6ff', ghost: '#ffffff',
+               panel: 'rgba(14,18,25,.88)', card: 'rgba(12,15,21,.96)', line: 'rgba(255,255,255,.09)', ctl: 'rgba(255,255,255,.06)', ctl2: 'rgba(255,255,255,.12)' },
+  grafito:   { name: 'Grafito', light: false, bg: '#141414', roads: ['#3b3b3b', '#303030', '#272727', '#202020'], district: '#8c8c8c',
+               text: '#ececec', strong: '#ffffff', dim: '#9b9b9b', net: '#d0d0d0', bus: '#e6e6e6', ghost: '#ffffff',
+               panel: 'rgba(30,30,30,.9)', card: 'rgba(26,26,26,.97)', line: 'rgba(255,255,255,.1)', ctl: 'rgba(255,255,255,.07)', ctl2: 'rgba(255,255,255,.14)' },
+  claro:     { name: 'Claro', light: true, bg: '#f3f1ec', roads: ['#c4bfb5', '#d3cec5', '#dfdbd3', '#e6e3dc'], district: '#8a8378',
+               text: '#1f1f1f', strong: '#111111', dim: '#6a6a6a', net: '#0178bc', bus: '#0178bc', ghost: '#000000',
+               panel: 'rgba(255,255,255,.93)', card: 'rgba(255,255,255,.98)', line: 'rgba(0,0,0,.1)', ctl: 'rgba(0,0,0,.05)', ctl2: 'rgba(0,0,0,.1)' },
+  contraste: { name: 'Alto contraste', light: false, bg: '#000000', roads: ['#6a6a6a', '#555555', '#424242', '#333333'], district: '#b0b0b0',
+               text: '#ffffff', strong: '#ffffff', dim: '#d0d0d0', net: '#ffffff', bus: '#ffffff', ghost: '#ffffff',
+               panel: 'rgba(0,0,0,.94)', card: 'rgba(0,0,0,.97)', line: 'rgba(255,255,255,.35)', ctl: 'rgba(255,255,255,.1)', ctl2: 'rgba(255,255,255,.2)' },
+};
+const TH = THEMES[new URLSearchParams(location.search).get('theme')] || THEMES.noche;
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+(function applyCss() {
+  const r = document.documentElement.style;
+  for (const [k, v] of Object.entries({ bg: TH.bg, panel: TH.panel, card: TH.card, line: TH.line, txt: TH.text, dim: TH.dim, ctl: TH.ctl, ctl2: TH.ctl2 }))
+    r.setProperty('--' + k, v);
+  document.documentElement.style.colorScheme = TH.light ? 'light' : 'dark';
+})();
+
 // ---------------------------------------------------------------------------------------------- state
 const S = {
-  t: hm('08:00'), playing: true, speed: VIEW.live ? 1 : 60, live: VIEW.live,
+  t: hm('08:00'), playing: true, speed: 1, live: VIEW.live,     // always real speed (1×)
   layers: Object.fromEntries(modesPresent.map(m => [m, true])),
   trails: true, routes: true, streets: true, stops: true, icons: true,
   cx: 0, cy: 1500, scale: 1, W: 0, H: 0, fixed: null,
@@ -266,7 +376,12 @@ const S = {
   hl: new Set(),          // highlighted metro lines (by short name); empty = all
 };
 const routeHi = new Uint8Array(ROUTES.length).fill(1);
-const BUS_PALETTE = ['#ff4d6d', '#ffd23f', '#3ddc97', '#4cc9f0', '#f72585', '#ff9f1c', '#b388ff', '#80ffdb'];
+// Colour of each highlighted bus line, in the order they are picked. Fixed order, never cycled into new hues:
+// validated categorical palette (lightness band, chroma, colour-blind separation of neighbours, contrast) on
+// every theme surface - dark steps on the dark themes, light steps on the light one.
+const BUS_PALETTE = TH.light
+  ? ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
+  : ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
 const busColorOf = new Map();         // highlighted bus line -> colour
 const BUSSTOPS = META.busStops || [];
 const busHiStops = new Uint8Array(BUSSTOPS.length);
@@ -312,7 +427,7 @@ function resize() {
     const k = Math.min(innerWidth / W, innerHeight / H);
     view.style.width = W * k + 'px'; view.style.height = H * k + 'px';
   } else { view.style.width = innerWidth + 'px'; view.style.height = innerHeight + 'px'; }
-  U = Math.min(W, H) / 1080;
+  U = fixed ? Math.min(W, H) / 1080 : Math.max(Math.min(W, H) / 1080, DPR * .85);   // never tiny on a phone
   if (oldMin) S.scale *= Math.min(W, H) / oldMin;
   dirtyBase = true; clearTrails();
 }
@@ -322,9 +437,18 @@ const VIEWS = {
   centro: () => fitBox(-3200, -2600, 3200, 3600),
   red: () => { const b = META.bounds; fitBox(b[0], b[1], b[2], b[3]); },
 };
+function isSheet() { return innerWidth <= 700; }   // phones: the panel is a sheet at the bottom
+function freeArea() {                  // [left, right, top, bottom] of the canvas not covered by the panel
+  const p = document.getElementById('panel');
+  if (!p || p.classList.contains('hidden')) return [0, S.W, 0, S.H];
+  const vr = view.getBoundingClientRect(), pr = p.getBoundingClientRect(), k = S.W / vr.width;
+  if (isSheet()) return [0, S.W, 0, Math.max(S.H * .35, (pr.top - vr.top - 8) * k)];
+  return [Math.min(S.W * .6, (pr.right - vr.left + 16) * k), S.W, 0, S.H];
+}
 function fitBox(x0, y0, x1, y1) {
-  S.cx = (x0 + x1) / 2; S.cy = (y0 + y1) / 2;
-  S.scale = Math.min(S.W / (x1 - x0), S.H / (y1 - y0)) * 0.94;
+  const [fL, fR, fT, fB] = freeArea(), fw = fR - fL;
+  S.scale = Math.min(fw / (x1 - x0), (fB - fT) / (y1 - y0)) * 0.94;
+  S.cx = (x0 + x1) / 2 - ((fL + fR) / 2 - S.W / 2) / S.scale; S.cy = (y0 + y1) / 2 + ((fT + fB) / 2 - S.H / 2) / S.scale;
   dirtyBase = true; clearTrails();
 }
 const sx = x => (x - S.cx) * S.scale + S.W / 2;
@@ -332,7 +456,7 @@ const sy = y => S.H / 2 - (y - S.cy) * S.scale;
 
 // ---------------------------------------------------------------------------------------------- base layer
 let dirtyBase = true;
-const ROAD_STYLE = [ ['#2b3443', 1.5], ['#222a36', 1.1], ['#1a212b', .8], ['#141a22', .55] ];
+const ROAD_STYLE = [ [TH.roads[0], 1.5], [TH.roads[1], 1.1], [TH.roads[2], .8], [TH.roads[3], .55] ];
 function drawPoly(c, p, close) {
   c.moveTo(sx(p[0]), sy(p[1]));
   for (let k = 2; k < p.length; k += 2) c.lineTo(sx(p[k]), sy(p[k + 1]));
@@ -358,27 +482,27 @@ function drawShape(c, s) {
 
 function renderBase() {
   const c = bctx;
-  c.fillStyle = '#07090d'; c.fillRect(0, 0, S.W, S.H);
+  c.fillStyle = TH.bg; c.fillRect(0, 0, S.W, S.H);
   c.lineCap = 'round'; c.lineJoin = 'round';
   if (S.streets) {
-    const zoomBoost = Math.min(1.6, Math.max(.55, S.scale * 6));
+    const zoomBoost = Math.min(3.2, Math.max(.55, S.scale * 6));   // streets get wider as you zoom in
     for (let cl = 3; cl >= 0; cl--) {
       if (cl === 3 && S.scale < .045) continue;
       c.strokeStyle = ROAD_STYLE[cl][0]; c.lineWidth = ROAD_STYLE[cl][1] * U * zoomBoost;
       c.beginPath(); for (const p of ROADS[cl]) drawPoly(c, p, false); c.stroke();
     }
-    c.strokeStyle = 'rgba(120,140,170,.16)'; c.lineWidth = 1 * U; c.setLineDash([4 * U, 4 * U]);
+    c.strokeStyle = rgba(TH.district, .2); c.lineWidth = 1 * U; c.setLineDash([4 * U, 4 * U]);
     c.beginPath(); for (const p of DISTRICTS) drawPoly(c, p, true); c.stroke(); c.setLineDash([]);
   }
   if (S.routes) {
     // buses: one faint pass; trains: coloured
     if (S.layers.emt) {
-      c.strokeStyle = hlActive ? 'rgba(143,200,255,.035)' : 'rgba(143,200,255,.07)'; c.lineWidth = 1 * U; c.beginPath();
+      c.strokeStyle = rgba(TH.net, hlActive ? .035 : TH.light ? .12 : .07); c.lineWidth = 1 * U; c.beginPath();
       for (const [s, r] of shapeRoute) if (ROUTES[r].m === 'emt' && !(hlActive && routeHi[r])) drawShape(c, s);
       c.stroke();
       if (hlActive) {                        // highlighted bus lines: dark casing + their colour
         for (const [s, r] of busShapes) if (routeHi[r]) {
-          c.strokeStyle = 'rgba(7,9,13,.9)'; c.lineWidth = 6.5 * U; c.beginPath(); drawShape(c, s); c.stroke();
+          c.strokeStyle = rgba(TH.bg, .9); c.lineWidth = 6.5 * U; c.beginPath(); drawShape(c, s); c.stroke();
         }
         for (const [s, r] of busShapes) if (routeHi[r]) {
           c.strokeStyle = busCol(r); c.lineWidth = 3.6 * U; c.beginPath(); drawShape(c, s); c.stroke();
@@ -398,9 +522,90 @@ function renderBase() {
     }
     c.globalAlpha = 1;
   }
+  if (S.streets) drawStreetNames(c);
   if (S.stops) drawStations(c);
   if (S.stops && S.layers.emt && hlActive) drawBusStops(c);
   dirtyBase = false;
+}
+
+// ---------------------------------------------------------------------------------------------- street names
+// data/names.js (pipeline/names.py): label anchors along every named street of OpenStreetMap. Big streets show
+// first; smaller ones appear as you zoom in. A name is written only where the street is straight enough for it,
+// never over another name, a station or the panel, and not too close to the same name.
+const NAMES = (() => {
+  const N = window.MADRID_NAMES; if (!N) return null;
+  const raw = atob(N.bin), u8 = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+  const dv = new DataView(u8.buffer), n = N.n;
+  const A = { n, names: N.names, x: new Int16Array(n), y: new Int16Array(n), a: new Float32Array(n), L: new Uint16Array(n), k: new Uint16Array(n), c: new Uint8Array(n) };
+  for (let i = 0, o = 0; i < n; i++, o += 12) {
+    A.x[i] = dv.getInt16(o, true); A.y[i] = dv.getInt16(o + 2, true); A.a[i] = dv.getInt16(o + 4, true) / 10 * Math.PI / 180;
+    A.L[i] = dv.getUint16(o + 6, true); A.k[i] = dv.getUint16(o + 8, true); A.c[i] = u8[o + 10];
+  }
+  return A;
+})();
+const NAME_MIN = [.13, .17, .3, .48];         // zoom (px per metre) from which each street class gets names
+const NAME_FS = [12.5, 12, 11.5, 11];
+const nameWidth = new Map();
+function drawStreetNames(c) {
+  const zs = S.scale / DPR;                       // zoom in css px per metre (same look on any screen)
+  if (!NAMES || zs < NAME_MIN[0]) return;
+  const grid = new Map(), G = 40 * U;
+  const cellsOf = (x, y) => [Math.floor(x / G), Math.floor(y / G)];
+  const free = (x, y, r) => {
+    const [gx, gy] = cellsOf(x, y);
+    for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) {
+      const cell = grid.get(i * 100003 + j); if (!cell) continue;
+      for (let q = 0; q < cell.length; q += 3) if (Math.hypot(cell[q] - x, cell[q + 1] - y) < cell[q + 2] + r) return false;
+    }
+    return true;
+  };
+  const put = (x, y, r) => {
+    const [gx, gy] = cellsOf(x, y), key = gx * 100003 + gy;
+    (grid.get(key) || grid.set(key, []).get(key)).push(x, y, r);
+  };
+  // stations (dot + a rough box for their name) are obstacles
+  const ds = dotScale(), stName = S.scale > .085;
+  for (const st of STATIONS) {
+    if (!st[3].some(r => S.layers[ROUTES[r].m])) continue;
+    const x = sx(st[0]), y = sy(st[1]);
+    if (x < -200 || y < -50 || x > S.W + 50 || y > S.H + 50) continue;
+    put(x, y, 10 * U * ds);
+    if (stName) for (let t = 0, w = st[2].length * 7.6 * U + 6 * U; t < w; t += 10 * U) put(x + 10 * U + t, y, 9.5 * U);
+  }
+  const [fL, , , fB] = freeArea(), same = new Map();
+  c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  const fillCol = rgba(TH.text, TH.light ? .62 : .5), haloCol = rgba(TH.bg, .92);
+  let font = -1;
+  for (let i = 0; i < NAMES.n; i++) {
+    const cl = NAMES.c[i];
+    if (zs < NAME_MIN[cl]) continue;
+    const x = sx(NAMES.x[i]), y = sy(NAMES.y[i]);
+    if (x < fL || y < 8 || x > S.W || y > fB - 8) continue;
+    const name = NAMES.names[NAMES.k[i]], fs = NAME_FS[cl] * U * 1.08;
+    if (font !== cl) { c.font = `${cl < 2 ? 600 : 500} ${fs}px -apple-system, "Segoe UI", Inter, sans-serif`; font = cl; }
+    const wk = cl + '|' + name;
+    let w = nameWidth.get(wk); if (w == null) { w = c.measureText(name).width / U; nameWidth.set(wk, w); }
+    w *= U;
+    if (w / 2 + 6 * U > NAMES.L[i] * S.scale) continue;            // street too short / bent here
+    const a = NAMES.a[i], ca = Math.cos(a), sa = -Math.sin(a), r = fs * .62;
+    if (x - Math.abs(ca) * w / 2 < fL) continue;
+    const near = same.get(name);
+    if (near && near.some(([px, py]) => Math.hypot(px - x, py - y) < 380 * U)) continue;
+    let ok = true; const pts = [];
+    for (let t = -w / 2; t <= w / 2 + .1; t += r) {
+      const px = x + ca * t, py = y + sa * t;
+      if (px < fL + 4 || px > S.W - 6 || py < 6 || py > fB - 6 || (px > S.W - 720 * U && py > S.H - 75 * U) || !free(px, py, r)) { ok = false; break; }
+      pts.push(px, py);
+    }
+    if (!ok) continue;
+    for (let q = 0; q < pts.length; q += 2) put(pts[q], pts[q + 1], r);
+    (near || same.set(name, []).get(name)).push([x, y]);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.translate(x, y); c.rotate(-a);
+    c.lineWidth = 3 * U; c.strokeStyle = haloCol; c.strokeText(name, 0, 0);
+    c.fillStyle = fillCol; c.fillText(name, 0, 0);
+  }
+  c.restore();
 }
 
 // ---------------------------------------------------------------------------------------------- stations
@@ -410,7 +615,9 @@ function drawStations(c) {
   stScreen.fill(NaN);
   const ds = dotScale(), labels = [];
   // keep labels off the title, clock / counters / curve and the line legend
-  const boxes = [[0, 0, 560 * U, 140 * U], [0, S.H - 330 * U, 640 * U, S.H], [S.W - 620 * U, S.H - 110 * U, S.W, S.H]];
+  const boxes = [[S.W - 620 * U, S.H - 110 * U, S.W, S.H]];
+  if (!$('panel').classList.contains('hidden')) { const [fL, , , fB] = freeArea(); boxes.push([0, 0, fL, S.H], [0, fB, S.W, S.H]); }
+  else boxes.push([S.W / 2 - 160 * U, 0, S.W / 2 + 160 * U, 60 * U]);   // the «Pulsa H» hint
   const showAll = S.scale > .085, showBig = S.scale > .04;
   for (const pass of [0, 1]) {                 // dimmed stations first
     STATIONS.forEach((st, k) => {
@@ -426,10 +633,10 @@ function drawStations(c) {
       c.beginPath(); c.arc(x, y, r, 0, 6.2832);
       if (inter) {
         c.fillStyle = '#fff'; c.fill();
-        c.lineWidth = 1.6 * U; c.strokeStyle = '#07090d'; c.stroke();
+        c.lineWidth = 1.6 * U; c.strokeStyle = TH.light ? '#1f1f1f' : TH.bg; c.stroke();
       } else {
         const col = ROUTES[lines[0]].c;
-        c.fillStyle = '#07090d'; c.fill();
+        c.fillStyle = TH.bg; c.fill();
         c.lineWidth = 1.6 * U * ds; c.strokeStyle = col; c.stroke();
       }
       stScreen[3 * k] = x; stScreen[3 * k + 1] = y; stScreen[3 * k + 2] = r;
@@ -446,8 +653,8 @@ function drawStations(c) {
     const w = c.measureText(name).width, tx = x + r + 4 * U, box = [tx - 2, y - fs * .6, tx + w + 2, y + fs * .6];
     if (box[2] > S.W || boxes.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
     boxes.push(box);
-    c.lineWidth = 3 * U; c.strokeStyle = 'rgba(7,9,13,.9)'; c.strokeText(name, tx, y);
-    c.fillStyle = hlActive && !hi ? 'rgba(230,235,242,.3)' : 'rgba(230,235,242,.88)';
+    c.lineWidth = 3 * U; c.strokeStyle = rgba(TH.bg, .9); c.strokeText(name, tx, y);
+    c.fillStyle = rgba(TH.text, hlActive && !hi ? .3 : .88);
     c.fillText(name, tx, y);
   }
   c.textBaseline = 'alphabetic';
@@ -477,8 +684,8 @@ function drawBusStops(c) {
     const w = c.measureText(name).width, tx = x + rr + 4 * U, box = [tx - 2, y - fs * .6, tx + w + 2, y + fs * .6];
     if (boxes.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
     boxes.push(box);
-    c.lineWidth = 3 * U; c.strokeStyle = 'rgba(7,9,13,.9)'; c.strokeText(name, tx, y);
-    c.fillStyle = 'rgba(230,235,242,.85)'; c.fillText(name, tx, y);
+    c.lineWidth = 3 * U; c.strokeStyle = rgba(TH.bg, .9); c.strokeText(name, tx, y);
+    c.fillStyle = rgba(TH.text, .85); c.fillText(name, tx, y);
   }
   c.textBaseline = 'alphabetic';
 }
@@ -576,8 +783,8 @@ function drawFlashes() {
     const on = Math.floor(age / 220) % 2 === 0;
     ctx.globalAlpha = (on ? 1 : .25) * Math.min(1, (1 - u) * 2.5);
     const tx = x + r + 4 * U, name = bus ? BUSSTOPS[kk][2] : STATIONS[kk][2];
-    ctx.lineWidth = 4 * U; ctx.strokeStyle = 'rgba(7,9,13,.95)'; ctx.strokeText(name, tx, y);
-    ctx.fillStyle = '#fff'; ctx.fillText(name, tx, y);
+    ctx.lineWidth = 4 * U; ctx.strokeStyle = rgba(TH.bg, .95); ctx.strokeText(name, tx, y);
+    ctx.fillStyle = TH.strong; ctx.fillText(name, tx, y);
     ctx.fillStyle = f.color;
     ctx.fillRect(tx, y + 8 * U, ctx.measureText(name).width, 2 * U);
   }
@@ -594,7 +801,7 @@ function step() {
   tctx.globalCompositeOperation = 'destination-out';
   tctx.fillStyle = `rgba(0,0,0,${S.trails ? .085 : 1})`;
   tctx.fillRect(0, 0, S.W, S.H);
-  tctx.globalCompositeOperation = 'lighter';
+  tctx.globalCompositeOperation = TH.light ? 'source-over' : 'lighter';
   tctx.lineCap = 'round';
   const maxJump = 90 * U;
   for (let i = i0; i < i1; i++) {
@@ -614,7 +821,7 @@ function step() {
     if (S.trails && !Number.isNaN(prevX[i]) && (routeHi[ri] || (mode === 'emt' && !hlActive))) {
       const dx = x - prevX[i], dy = y - prevY[i];
       if (dx * dx + dy * dy < maxJump * maxJump && (dx || dy)) {
-        tctx.strokeStyle = mode === 'emt' ? (hlActive ? busCol(ri) : 'rgba(110,170,255,.55)') : routeRGB[ri];
+        tctx.strokeStyle = mode === 'emt' ? (hlActive ? busCol(ri) : rgba(TH.net, .55)) : routeRGB[ri];
         tctx.lineWidth = (mode === 'emt' ? (hlActive ? 3.2 : 1.4) : hlActive ? 3.6 : 2.6) * U * dotScale();
         tctx.beginPath(); tctx.moveTo(prevX[i], prevY[i]); tctx.lineTo(x, y); tctx.stroke();
       }
@@ -652,6 +859,28 @@ function trainSprite(col) {
   return null;
 }
 ROUTES.forEach(r => { if (r.m !== 'emt') trainSprite(r.c); });
+// bus line badges: rounded label with the line number, as on the stop cards and the EMT's own signs.
+// Pre-rendered once per (line, colour) so 2,000 buses cost 2,000 drawImage calls.
+const badgeCache = new Map();
+function lineBadge(n, col) {
+  const key = n + '|' + (col || '');
+  let c = badgeCache.get(key);
+  if (c) return c;
+  const night = n.startsWith('N'), H = 40, F = 25;
+  c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  g.font = `800 ${F}px -apple-system, "Segoe UI", Inter, sans-serif`;
+  const W = Math.max(H * 1.15, Math.ceil(g.measureText(n).width) + 18);
+  c.width = W + 4; c.height = H + 4;
+  g.font = `800 ${F}px -apple-system, "Segoe UI", Inter, sans-serif`;
+  const bg = col || (night ? '#1b2550' : '#0178BC'), fg = col ? (luminance(col) > .6 ? '#07090d' : '#fff') : (night ? '#ffd23f' : '#fff');
+  roundRect(g, 2, 2, W, H, 9); g.fillStyle = bg; g.fill();
+  g.lineWidth = 3; g.strokeStyle = '#07090d'; g.stroke();
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(n, 2 + W / 2, 2 + H / 2 + 1);
+  badgeCache.set(key, c);
+  return c;
+}
 // bus: the same pictogram as the Bus button, on the EMT blue
 let busSprite = null;
 (function () {
@@ -705,6 +934,8 @@ function startGeo() {
     const [x, y] = utmLocal(pos.coords.longitude, pos.coords.latitude);
     ME.x = x; ME.y = y; ME.acc = pos.coords.accuracy || 0;
     store(GEO_KEY, 'yes');
+    updateFromUI();
+    if (DEST && !ORIG && (!TRIP || Math.hypot(TRIP.at[0] - x, TRIP.at[1] - y) > 40)) { planTrip(); renderDestInfo(); if (TRIP && !ME.centred) { ME.centred = true; frameTrip(); } }
     if (ME.pendingRoute != null) { const k = ME.pendingRoute; ME.pendingRoute = null; ME.centred = true; routeToStation(k); }
     if (!ME.centred) {
       ME.centred = true;
@@ -721,6 +952,7 @@ function startGeo() {
 function stopGeo() {
   if (ME.watch != null) navigator.geolocation.clearWatch(ME.watch);
   ME.on = false; ME.watch = null; ME.x = ME.y = null; ME.box = null; ROUTE = null; $('me').classList.remove('on');
+  if (typeof updateFromUI === 'function') { updateFromUI(); if (DEST && !ORIG) replan(); }
 }
 let fly = null;
 function flyTo(x, y, scale) {
@@ -755,7 +987,7 @@ function drawMe() {
   const near = S.layers.metro ? (ROUTE ? { k: ROUTE.k, d: ROUTE.len, walk: true } : nearestStation()) : null;
   if (near && near.d < 2500 && !ME.showRoute) {
     const st = STATIONS[near.k];
-    c.setLineDash([5 * u, 5 * u]); c.lineWidth = 2 * u; c.strokeStyle = 'rgba(255,255,255,.7)';
+    c.setLineDash([5 * u, 5 * u]); c.lineWidth = 2 * u; c.strokeStyle = rgba(TH.ghost, .7);
     c.beginPath(); c.moveTo(x, y); c.lineTo(sx(st[0]), sy(st[1])); c.stroke(); c.setLineDash([]);
   }
   const ar = ME.acc * S.scale;
@@ -779,7 +1011,7 @@ function drawMe() {
   const l1 = 'Estás aquí';
   let l2 = '', l3 = '';
   if (near) {
-    const m = Math.round(near.d / 10) * 10, min = Math.max(1, Math.round(near.d * 1.3 / 80));
+    const m = Math.round(near.d / 10) * 10, min = Math.max(1, Math.round(near.d / WALK_MPM));
     l2 = `${STATIONS[near.k][2]} · ${m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km'} · ${min} min a pie`;
 
   }
@@ -912,18 +1144,635 @@ function frameRoute() {               // me and the station door, with room for 
   const span = Math.max(Math.abs(xs[0] - xs[1]), Math.abs(ys[0] - ys[1]), 300);
   flyTo((xs[0] + xs[1]) / 2, (ys[0] + ys[1]) / 2 + span * .1, Math.min(S.W, S.H) / (span * 2.4));
 }
+// how walking legs are drawn: dots (default) · step1 · feet · step2 · step3 · dots · arrows · dash · march
+const WALK_STYLE = new URLSearchParams(location.search).get('walk') || 'dots';
+function walkLine(pts, col, big = 1) {
+  const c = ctx, u = U * big, P = pts.map(([x, y]) => [sx(x), sy(y)]);
+  if (P.length < 2) return;
+  const path = () => { c.beginPath(); P.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); };
+  const along = (step, off, fn) => {             // call fn(x, y, angle, n) every `step` px along the line
+    let need = off, n = 0;
+    for (let i = 1; i < P.length; i++) {
+      const [x0, y0] = P[i - 1], [x1, y1] = P[i], L = Math.hypot(x1 - x0, y1 - y0); if (!L) continue;
+      const a = Math.atan2(y1 - y0, x1 - x0);
+      while (need <= L) { const f = need / L; fn(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, a, n++); need += step; }
+      need -= L;
+    }
+  };
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  if (WALK_STYLE === 'feet') {                     // footprints, left and right
+    path(); c.strokeStyle = rgba(col, .16); c.lineWidth = 17 * u; c.stroke();
+    along(15 * u, 8 * u, (x, y, a, n) => {
+      const sd = n % 2 ? 1 : -1;
+      c.save(); c.translate(x, y); c.rotate(a); c.translate(0, sd * 4 * u); c.rotate(sd * .12);
+      c.fillStyle = col; c.strokeStyle = rgba(TH.bg, .9); c.lineWidth = 1.4 * u;
+      c.beginPath(); c.ellipse(1.6 * u, 0, 3.6 * u, 2.35 * u, 0, 0, 6.2832); c.stroke(); c.fill();   // sole
+      c.beginPath(); c.ellipse(-3.6 * u, 0, 1.9 * u, 1.75 * u, 0, 0, 6.2832); c.stroke(); c.fill();  // heel
+      c.restore();
+    });
+  } else if (/^step/.test(WALK_STYLE)) {           // footprints in single file, fewer of them
+    const v = WALK_STYLE;
+    // the street you walk along, lit up: soft glow, a band with bright edges, footprints on top
+    path(); c.strokeStyle = rgba(col, .16); c.lineWidth = 30 * u; c.stroke();
+    c.strokeStyle = rgba(col, .85); c.lineWidth = 19 * u; c.stroke();
+    c.strokeStyle = rgba(TH.bg, .8); c.lineWidth = 16 * u; c.stroke();
+    c.strokeStyle = rgba(col, .32); c.lineWidth = 16 * u; c.stroke();
+    along(v === 'step3' ? 26 * u : 22 * u, 10 * u, (x, y, a, n) => {
+      const sd = n % 2 ? 1 : -1;
+      c.save(); c.translate(x, y); c.rotate(a); c.translate(0, sd * 1.8 * u); c.rotate(sd * .1);
+      c.fillStyle = '#fff'; c.strokeStyle = rgba(TH.bg, .6); c.lineWidth = 1 * u; c.scale(1, sd);
+      if (v === 'step1') {                         // sole + heel, like B but in a line
+        c.beginPath(); c.ellipse(1.8 * u, 0, 4 * u, 2.5 * u, 0, 0, 6.2832); c.stroke(); c.fill();
+        c.beginPath(); c.ellipse(-3.9 * u, 0, 2.1 * u, 1.9 * u, 0, 0, 6.2832); c.stroke(); c.fill();
+      } else if (v === 'step2') {                  // trainer sole in one piece
+        c.beginPath();
+        c.moveTo(-6 * u, 0); c.bezierCurveTo(-6 * u, -2.4 * u, -3 * u, -2.3 * u, -1.5 * u, -1.6 * u);
+        c.bezierCurveTo(0, -1.2 * u, 1 * u, -3 * u, 3.6 * u, -3 * u);
+        c.bezierCurveTo(6.6 * u, -3 * u, 6.8 * u, 2.6 * u, 3.8 * u, 2.6 * u);
+        c.bezierCurveTo(1.4 * u, 2.6 * u, 0, 1.6 * u, -1.5 * u, 1.9 * u);
+        c.bezierCurveTo(-3 * u, 2.3 * u, -6 * u, 2.4 * u, -6 * u, 0);
+        c.stroke(); c.fill();
+      } else {                                     // bare foot with toes
+        c.beginPath(); c.ellipse(.6 * u, .3 * u, 4.4 * u, 2.4 * u, -.08, 0, 6.2832); c.stroke(); c.fill();
+        c.beginPath(); c.ellipse(-4.6 * u, .2 * u, 1.9 * u, 1.9 * u, 0, 0, 6.2832); c.stroke(); c.fill();
+        for (const [tx, ty, r] of [[6.3, -2, 1.25], [6.6, -.1, 1], [6.2, 1.6, .85], [5.5, 2.9, .7]]) {
+          c.beginPath(); c.arc(tx * u, ty * u, r * u, 0, 6.2832); c.stroke(); c.fill();
+        }
+      }
+      c.restore();
+    });
+  } else if (WALK_STYLE === 'arrows') {            // soft line with chevrons pointing the way
+    path(); c.strokeStyle = rgba(TH.bg, .85); c.lineWidth = 10 * u; c.stroke();
+    c.strokeStyle = rgba(col, .45); c.lineWidth = 6 * u; c.stroke();
+    along(16 * u, 8 * u, (x, y, a) => {
+      c.save(); c.translate(x, y); c.rotate(a);
+      c.beginPath(); c.moveTo(-2.2 * u, -3.2 * u); c.lineTo(1.8 * u, 0); c.lineTo(-2.2 * u, 3.2 * u);
+      c.strokeStyle = '#fff'; c.lineWidth = 2 * u; c.stroke(); c.restore();
+    });
+  } else if (WALK_STYLE === 'dash') {              // short dashes + a walker badge in the middle
+    path(); c.strokeStyle = rgba(TH.bg, .85); c.lineWidth = 9 * u; c.stroke();
+    c.setLineDash([5 * u, 6 * u]); c.strokeStyle = col; c.lineWidth = 4.5 * u; c.lineCap = 'butt'; c.stroke(); c.setLineDash([]);
+    let tot = 0; for (let i = 1; i < P.length; i++) tot += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    if (tot > 60 * u) { let done = false; along(1e9, tot / 2, (x, y) => { if (!done) { done = true; walker(c, x, y, u, col); } }); }
+  } else if (WALK_STYLE === 'march') {             // dots that move toward where you are going
+    path(); c.strokeStyle = rgba(TH.bg, .85); c.lineWidth = 9 * u; c.stroke();
+    const ph = (performance.now() / 1000 * 14 * u) % (10 * u);
+    along(10 * u, ph, (x, y) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, 2.7 * u, 0, 6.2832); c.fill(); });
+  } else {                                          // dots (original)
+    path(); c.strokeStyle = rgba(TH.bg, .85); c.lineWidth = 9 * u; c.stroke();
+    c.setLineDash([.1, 9 * u]); c.strokeStyle = col; c.lineWidth = 6 * u; c.stroke(); c.setLineDash([]);
+  }
+  c.restore();
+}
+function walker(c, x, y, u, col) {                 // round badge with a walking person
+  c.save(); c.translate(x, y);
+  c.shadowColor = 'rgba(0,0,0,.4)'; c.shadowBlur = 6 * u;
+  c.fillStyle = col; c.beginPath(); c.arc(0, 0, 10 * u, 0, 6.2832); c.fill(); c.shadowBlur = 0;
+  c.strokeStyle = '#fff'; c.lineWidth = 1.8 * u; c.stroke();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(.6 * u, -5.6 * u, 1.7 * u, 0, 6.2832); c.fill();
+  c.strokeStyle = '#fff'; c.lineWidth = 2 * u; c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(0, -3 * u); c.lineTo(-.8 * u, 1.6 * u); c.lineTo(-3.4 * u, 5.8 * u);          // body + back leg
+  c.moveTo(-.8 * u, 1.6 * u); c.lineTo(1.6 * u, 3.4 * u); c.lineTo(2.2 * u, 6.2 * u);                    // front leg
+  c.moveTo(-.2 * u, -1.8 * u); c.lineTo(-3 * u, .4 * u); c.moveTo(-.2 * u, -1.8 * u); c.lineTo(2.6 * u, -.2 * u); // arms
+  c.stroke(); c.restore();
+}
 function drawRoute() {
   if (!ME.showRoute || !ROUTE) return;
   const c = ctx, u = U;
   c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-  c.beginPath();
-  ROUTE.pts.forEach(([x, y], i) => i ? c.lineTo(sx(x), sy(y)) : c.moveTo(sx(x), sy(y)));
-  c.strokeStyle = 'rgba(7,9,13,.85)'; c.lineWidth = 9 * u; c.stroke();
-  c.setLineDash([.1, 9 * u]); c.strokeStyle = '#4f8cff'; c.lineWidth = 6 * u; c.stroke(); c.setLineDash([]);
+  walkLine(ROUTE.pts, '#4f8cff');
   // the door
   const [dx, dy] = ROUTE.door;
   c.fillStyle = '#fff'; c.strokeStyle = '#4f8cff'; c.lineWidth = 3 * u;
   c.beginPath(); c.arc(sx(dx), sy(dy), 7 * u, 0, 6.2832); c.fill(); c.stroke();
+  c.restore();
+}
+
+// ---------------------------------------------------------------------------------------------- destination
+// Street + number from the official street directory (data/addr.js); then the nearest metro stations and bus
+// stops on foot from that portal, with the walking path to the one you pick.
+const ADDR = (function () {
+  const A = window.MADRID_ADDR;
+  if (!A) return null;
+  const buf = b64bytes(A.bin).buffer;
+  let o = 0;
+  const take = (T, n) => { const a = new T(buf, o, n); o += n * T.BYTES_PER_ELEMENT; o += (4 - o % 4) % 4; return a; };
+  return { streets: A.streets, quals: A.quals, x: take(Int16Array, A.n), y: take(Int16Array, A.n), n: take(Uint16Array, A.n), q: take(Uint8Array, A.n) };
+})();
+const normQ = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function parseDest(txt) {
+  const m = txt.trim().match(/^(.*?)(?:[,\s]+(?:n[º°o.]?\s*)?(\d{1,4})\s*([a-zA-Z]{0,3}))?$/);
+  return { street: (m && m[1]) || txt, num: m && m[2] ? +m[2] : null, qual: m && m[3] ? m[3].toUpperCase() : '' };
+}
+function searchStreets(q) {
+  const qn = normQ(q); if (qn.length < 2) return [];
+  const toks = qn.split(' ');
+  const out = [];
+  ADDR.streets.forEach((st, i) => {
+    const key = st[1];
+    if (!toks.every(t => key.includes(t))) return;
+    // rank: the street's own name (after "calle de") starts with the query, then whole key, then anywhere
+    const bare = key.replace(/^(calle|avenida|paseo|plaza|glorieta|camino|carretera|ronda|travesia|costanilla|cuesta|pasaje|callejon|via|colonia|bulevar|carrera|autovia|autopista|parque|senda|galeria|acceso|poblado|puente|sector|urbanizacion|jardin)( (de|del|de la|de las|de los|la|las|los|el))? /, '');
+    const r = bare === qn ? 0 : bare.startsWith(qn) ? 1 : key.startsWith(qn) ? 2 : (' ' + bare).includes(' ' + toks[0]) ? 3 : 4;
+    out.push([r, key.length, i]);
+  });
+  out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return out.slice(0, 8).map(x => x[2]);
+}
+function findPortal(si, n, qual) {      // exact number, else the nearest one on the same side of the street
+  const [, , first, count] = ADDR.streets[si];
+  let best = -1, bd = Infinity;
+  for (let i = first; i < first + count; i++) {
+    const ni = ADDR.n[i], qi = ADDR.quals[ADDR.q[i]];
+    let d = Math.abs(ni - n) * 2 + (ni % 2 !== n % 2 ? 10000 : 0) + (qi !== qual ? 1 : 0);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function portalLabel(si, i) { const q = ADDR.quals[ADDR.q[i]]; return `${ADDR.streets[si][0]}, ${ADDR.n[i]}${q ? ' ' + q : ''}`; }
+let DEST = null;                     // {x, y, label, stations:[...], stops:[...], sel}
+let sugIdx = 0, sugItems = [], sugField = 'to';
+const FIELD = { from: { q: 'fromq', sug: 'fromsug' }, to: { q: 'destq', sug: 'destsug' } };
+let ORIG = null;                     // null = my location; {x, y, label} = an address typed in «Desde»
+function origin() { return ORIG ? [ORIG.x, ORIG.y] : ME.on && ME.x != null ? [ME.x, ME.y] : null; }
+function renderSug() {
+  const F = FIELD[sugField], box = $(F.sug), txt = $(F.q).classList.contains('me') ? '' : $(F.q).value;
+  if (!ADDR || !txt.trim()) { box.classList.remove('show'); sugItems = []; return; }
+  const p = parseDest(txt);
+  sugItems = searchStreets(p.street).map(si => {
+    if (p.num != null) { const i = findPortal(si, p.num, p.qual); return { si, i, text: portalLabel(si, i), hint: ADDR.n[i] === p.num ? '' : 'nº más cercano' }; }
+    const [, , first, count] = ADDR.streets[si];
+    return { si, i: null, text: ADDR.streets[si][0], hint: `nº ${ADDR.n[first]}–${ADDR.n[first + count - 1]}` };
+  });
+  if (!sugItems.length) { box.innerHTML = '<div class="opt"><small>No encuentro esa calle en Madrid</small></div>'; box.classList.add('show'); return; }
+  sugIdx = Math.min(sugIdx, sugItems.length - 1);
+  box.innerHTML = sugItems.map((o, k) => `<div class="opt${k === sugIdx ? ' on' : ''}" data-k="${k}"><span>${o.text}</span><small>${o.hint}</small></div>`).join('');
+  box.classList.add('show');
+  box.querySelectorAll('.opt[data-k]').forEach(el => el.onmousedown = e => { e.preventDefault(); pickSug(+el.dataset.k); });
+}
+function pickSug(k) {
+  const o = sugItems[k]; if (!o) return;
+  if (o.i == null) {                 // street chosen: show it and ask for the number
+    const F = FIELD[sugField];
+    $(F.q).value = ADDR.streets[o.si][0] + ', ';
+    const [, , first, count] = ADDR.streets[o.si];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = first; i < first + count; i++) { x0 = Math.min(x0, ADDR.x[i]); x1 = Math.max(x1, ADDR.x[i]); y0 = Math.min(y0, ADDR.y[i]); y1 = Math.max(y1, ADDR.y[i]); }
+    const span = Math.max(x1 - x0, y1 - y0, 400);
+    flyTo((x0 + x1) / 2, (y0 + y1) / 2, Math.min(S.W, S.H) / (span * 1.5));
+    $(F.q).focus(); sugIdx = 0; renderSug();
+    return;
+  }
+  $(FIELD[sugField].q).value = o.text;
+  $(FIELD[sugField].sug).classList.remove('show');
+  if (sugField === 'from') setOrig(ADDR.x[o.i], ADDR.y[o.i], o.text);
+  else setDest(ADDR.x[o.i], ADDR.y[o.i], o.text);
+}
+function updateFromUI() {                 // «Desde» shows «Mi ubicación» when the trip starts where you are
+  const q = $('fromq'), mine = !ORIG && ME.on;
+  if (!ORIG && document.activeElement !== q) { q.value = mine ? 'Mi ubicación' : ''; q.classList.toggle('me', mine); }
+  $('fromme').classList.toggle('act', mine);
+  $('fromx').hidden = !ORIG;
+}
+function replan() {
+  if (!DEST) { renderDestInfo(); return; }
+  TRIP = null; planTrip(); renderDestInfo();
+  if (TRIP) frameTrip();
+}
+function setOrig(x, y, label) {
+  ORIG = { x, y, label }; updateFromUI();
+  if (DEST) replan(); else flyTo(x, y, Math.min(S.W, S.H) / 2200);
+}
+function useMyLocation() {
+  ORIG = null; $('fromq').blur(); $('fromsug').classList.remove('show');
+  if (!ME.on) { startGeo(); updateFromUI(); return; }   // the route appears when the position arrives
+  updateFromUI(); replan();
+  if (!DEST && ME.x != null) flyTo(ME.x, ME.y, Math.min(S.W, S.H) / 3500);
+}
+function clearOrig() { ORIG = null; $('fromq').value = ''; updateFromUI(); replan(); }
+function setDest(x, y, label) {
+  DEST = { x, y, label, stations: [], stops: [], sel: null };
+  computeDest();
+  planTrip();
+  if (TRIP) frameTrip();
+  $('destx').hidden = false;
+  if (!TRIP) flyTo(x, y + 120, Math.min(S.W, S.H) / 2200);
+  renderDestInfo();
+}
+function frameTrip() { frameBox(TRIP.legs.flatMap(L => L.type === 'change' ? [] : legPoints(L))); }
+function clearDest() { DEST = null; TRIP = null; clearTripHL(); $('destq').value = ''; $('destx').hidden = true; $('destinfo').innerHTML = ''; $('destsug').classList.remove('show'); }
+function computeDest() {
+  if (!WALK) return;
+  const src = WALK.nearest(DEST.x, DEST.y);
+  if (!src) return;
+  WALK.run(src.v, 2200);
+  const reach = (px, py) => { const t = WALK.nearest(px, py); return t && isFinite(WALK.dist[t.v]) ? { len: src.d + WALK.dist[t.v] + t.d, v: t.v } : null; };
+  // metro: every station within 2 km, reached at its nearest entrance
+  const st = [];
+  STATIONS.forEach((s2, k) => {
+    if (!s2[3].some(r => ROUTES[r].m !== 'emt') || Math.hypot(s2[0] - DEST.x, s2[1] - DEST.y) > 2000) return;
+    let doors = WALK.entrances.filter(e => Math.hypot(e[0] - s2[0], e[1] - s2[1]) < 300);
+    if (!doors.length) doors = [[s2[0], s2[1]]];
+    let best = null;
+    for (const d of doors) { const r = reach(d[0], d[1]); if (r && (!best || r.len < best.len)) best = { ...r, door: d }; }
+    if (best) st.push({ kind: 'st', k, len: best.len, v: best.v, end: best.door });
+  });
+  st.sort((a, b) => a.len - b.len);
+  DEST.stations = st.slice(0, 3);
+  // bus: stops within 700 m
+  const bs = [];
+  BUSSTOPS.forEach((b, k) => {
+    if (Math.hypot(b[0] - DEST.x, b[1] - DEST.y) > 700) return;
+    const r = reach(b[0], b[1]); if (!r) return;
+    bs.push({ kind: 'bus', k, len: r.len, v: r.v, end: [b[0], b[1]] });
+  });
+  bs.sort((a, b) => a.len - b.len);
+  DEST.stops = bs.slice(0, 5);
+  for (const it of [...DEST.stations, ...DEST.stops]) { it.pts = WALK.path(it.v); it.pts.unshift([DEST.x, DEST.y]); it.pts.push(it.end); }
+  DEST.sel = (S.layers.metro ? DEST.stations[0] : DEST.stops[0]) || DEST.stations[0] || DEST.stops[0] || null;
+}
+function busLinesAt(k) {
+  const set = new Set();
+  for (const [p] of busStopPats[k]) set.add(ROUTES[patRoute[p]].n);
+  const grp = n => n.startsWith('N') ? 2 : /^\d+$/.test(n) ? 0 : 1;
+  return [...set].sort((a, b) => grp(a) - grp(b) || (parseInt(a.replace(/\D/g, '')) || 0) - (parseInt(b.replace(/\D/g, '')) || 0) || a.localeCompare(b));
+}
+// ---------------------------------------------------------------------------------------------- trip planner
+// From my location to the destination: on foot, or on foot + metro (+ changes) + on foot, whichever is shorter.
+// Metro times come from the timetable (time between stations of each line); waits are half the line's
+// headway at that hour; a change inside a station costs 4 minutes plus the wait for the next line.
+const WALK_MPM = 75;                  // metres per minute on foot (4.5 km/h)
+const CHANGE_S = 240;
+let TRIP = null;                      // {total, legs:[{type:'walk'|'ride'|'change', ...}], walkOnly, at}
+// The planner works on one network at a time: metro when «Metro» is selected, EMT buses when «Bus» is.
+// Nodes are "stop|line"; ride edges follow each pattern stop to stop with its scheduled times.
+const _graphs = {};
+function tripNet() { return S.mode === 'emt' ? 'bus' : 'metro'; }
+function netGraph(net) { return _graphs[net] || (_graphs[net] = buildGraph(net === 'bus')); }
+function metroGraph() { return netGraph('metro'); }
+function netPts(net) { return net === 'bus' ? BUSSTOPS : STATIONS; }
+function buildGraph(bus) {
+  const edges = new Map();            // node -> [{to, secs, p, j}]
+  const linesAt = new Map();          // stop -> Set(line)
+  const near = new Map();             // bus only: stop -> [[stop2, metres]] other stops a short walk away
+  const add = (a, e) => { let l = edges.get(a); if (!l) edges.set(a, l = []); l.push(e); };
+  if (!patStation) return { edges, linesAt, near };
+  for (let p = 0; p < patShape.length; p++) {
+    const R = ROUTES[patRoute[p]];
+    if ((R.m === 'emt') !== bus) continue;
+    const trips = patTrips.get(p); if (!trips || !trips.length) continue;
+    const i0 = trips[0], o = patOff[p], n = patOff[p + 1] - o, to = tripTOff[i0];
+    for (let j = 0; j < n - 1; j++) {
+      const a = patStation[o + j], b = patStation[o + j + 1];
+      if (a === 65535 || b === 65535 || a === b) continue;
+      const secs = Math.max(bus ? 20 : 30, tArr[to + j + 1] - tArr[to + j]);
+      add(a + '|' + R.n, { to: b + '|' + R.n, secs, p, j });
+      for (const st of [a, b]) { let l = linesAt.get(st); if (!l) linesAt.set(st, l = new Set()); l.add(R.n); }
+    }
+  }
+  if (bus) {                          // changing bus often means crossing the street to another stop
+    const G = 200, grid = new Map(), key = (x, y) => Math.floor(x / G) * 1e5 + Math.floor(y / G);
+    for (const k of linesAt.keys()) { const b = BUSSTOPS[k], g = key(b[0], b[1]); (grid.get(g) || grid.set(g, []).get(g)).push(k); }
+    for (const k of linesAt.keys()) {
+      const b = BUSSTOPS[k], gx = Math.floor(b[0] / G), gy = Math.floor(b[1] / G), out = [];
+      for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++)
+        for (const k2 of grid.get(i * 1e5 + j) || []) {
+          if (k2 === k) continue;
+          const d = Math.hypot(BUSSTOPS[k2][0] - b[0], BUSSTOPS[k2][1] - b[1]) * 1.3;   // streets are not straight
+          if (d <= 220) out.push([k2, d]);
+        }
+      near.set(k, out);
+    }
+  }
+  return { edges, linesAt, near };
+}
+function lineWaits(t, bus) {          // half the headway of every line around time t (both directions together)
+  const count = new Map();
+  for (let i = lowerBound(tripStart, 0, NT, t - 1800 - maxDur); i < NT && tripStart[i] <= t + 1800; i++) {
+    if ((tripMode[i] === MODE_IX.emt) !== bus || tripStart[i] < t - 1800) continue;
+    const n = ROUTES[patRoute[tripPat[i]]].n; count.set(n, (count.get(n) || 0) + 1);
+  }
+  const out = new Map();
+  for (const [n, c] of count) out.set(n, Math.min(bus ? 900 : 600, Math.max(60, 3600 / (c / 2) / 2)));
+  return line => out.get(line) ?? Infinity;   // Infinity: the line is not running now
+}
+function lineWait(line, t) { return lineWaits(t, false)(line); }
+function stationReach(fromX, fromY, maxD, net = 'metro') {   // walking metres from a point to every stop / station door
+  const out = new Map(), G = netGraph(net), PTS = netPts(net);
+  const src = WALK.nearest(fromX, fromY);
+  if (!src) return { out, src: null };
+  WALK.run(src.v, maxD);
+  for (const k of G.linesAt.keys()) {
+    const st = PTS[k];
+    if (Math.hypot(st[0] - fromX, st[1] - fromY) > maxD) continue;
+    let doors = net === 'metro' ? WALK.entrances.filter(e => Math.hypot(e[0] - st[0], e[1] - st[1]) < 300) : [];
+    if (!doors.length) doors = [[st[0], st[1]]];
+    for (const d of doors) {
+      const t = WALK.nearest(d[0], d[1]);
+      if (!t || !isFinite(WALK.dist[t.v])) continue;
+      const len = src.d + WALK.dist[t.v] + t.d;
+      const cur = out.get(k);
+      if (!cur || len < cur.len) out.set(k, { len, v: t.v, door: d });
+    }
+  }
+  return { out, src };
+}
+let tripHL = false;                    // the bus lines of the trip were highlighted by the planner
+function clearTripHL() { if (tripHL) { tripHL = false; S.hl.clear(); updateHL(); } }
+function planTrip() {
+  TRIP = null;
+  clearTripHL();
+  const O = origin();
+  if (!DEST || !WALK || !O) return;
+  if (Math.hypot(O[0] - DEST.x, O[1] - DEST.y) > 40000) return;
+  const t0 = S.t, net = tripNet(), bus = net === 'bus', G = netGraph(net), PTS = netPts(net);
+  const CHG = bus ? 180 : CHANGE_S;          // a change costs time and hassle: avoid needless ones
+  // 1. from the destination (egress)
+  const egress = stationReach(DEST.x, DEST.y, bus ? 1200 : 2000, net).out;
+  // 2. from the origin (access + walking all the way)
+  const acc = stationReach(O[0], O[1], bus ? 1500 : 2500, net);
+  const access = acc.out;
+  let walkOnly = null;
+  if (acc.src) {
+    WALK.run(acc.src.v, 9000);
+    const t = WALK.nearest(DEST.x, DEST.y);
+    if (t && isFinite(WALK.dist[t.v])) walkOnly = { len: acc.src.d + WALK.dist[t.v] + t.d, v: t.v };
+  }
+  // 3. Dijkstra over stop|line nodes, in seconds (binary heap: the bus network is big)
+  const wait = lineWaits(t0, bus);
+  const best = new Map(), prev = new Map(), heap = [];
+  const hpush = (c, node) => {
+    heap.push([c, node]); let i = heap.length - 1;
+    while (i) { const pa = (i - 1) >> 1; if (heap[pa][0] <= heap[i][0]) break; [heap[pa], heap[i]] = [heap[i], heap[pa]]; i = pa; }
+  };
+  const hpop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last; let i = 0;
+      for (;;) { const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
+    }
+    return top;
+  };
+  const push = (node, c, from) => {
+    if (c >= (best.get(node) ?? Infinity)) return;
+    best.set(node, c); prev.set(node, from); hpush(c, node);
+  };
+  for (const [k, a] of access) for (const line of G.linesAt.get(k)) {
+    const w = wait(line); if (!isFinite(w)) continue;
+    push(k + '|' + line, a.len / WALK_MPM * 60 + w, { type: 'board', k, line, walk: a.len, wait: w });
+  }
+  while (heap.length) {
+    const [c, node] = hpop();
+    if (c > best.get(node)) continue;
+    for (const e of G.edges.get(node) || []) push(e.to, c + e.secs, { type: 'ride', from: node, e });
+    const bar = node.indexOf('|'), st = +node.slice(0, bar), line = node.slice(bar + 1);
+    for (const l2 of G.linesAt.get(st) || []) {
+      if (l2 === line) continue;
+      const w = wait(l2); if (!isFinite(w)) continue;
+      push(st + '|' + l2, c + CHG + w, { type: 'change', from: node, line: l2, wait: w, walk: 0 });
+    }
+    if (bus) for (const [k2, d] of G.near.get(st) || []) for (const l2 of G.linesAt.get(k2) || []) {
+      if (l2 === line) continue;
+      const w = wait(l2); if (!isFinite(w)) continue;
+      push(k2 + '|' + l2, c + CHG + d / WALK_MPM * 60 + w, { type: 'change', from: node, line: l2, wait: w, walk: d });
+    }
+  }
+  let end = null;
+  for (const [k, eg] of egress) for (const line of G.linesAt.get(k) || []) {
+    const node = k + '|' + line, c = best.get(node);
+    if (c == null) continue;
+    const tot = c + eg.len / WALK_MPM * 60;
+    if (!end || tot < end.tot) end = { tot, node, k, eg };
+  }
+  const walkSecs = walkOnly ? walkOnly.len / WALK_MPM * 60 : Infinity;
+  if (!end && !walkOnly) return;
+  if (!end || walkSecs <= end.tot) {
+    TRIP = { total: walkSecs, legs: [{ type: 'walk', len: walkOnly.len, pts: [[O[0], O[1]], ...WALK.path(walkOnly.v), [DEST.x, DEST.y]], to: 'el destino' }],
+             walkOnly: walkSecs, at: [O[0], O[1]], dest: DEST, net };
+    return;
+  }
+  // 4. rebuild the legs
+  const chain = [];
+  for (let node = end.node; node; ) {
+    const f = prev.get(node); chain.push({ node, f });
+    node = f && f.from;
+  }
+  chain.reverse();
+  const legs = [], stopOf = node => +node.slice(0, node.indexOf('|'));
+  const boardInfo = chain[0].f;
+  const accA = access.get(boardInfo.k);
+  WALK.run(acc.src.v, bus ? 1500 : 2500);
+  legs.push({ type: 'walk', len: accA.len, pts: [[O[0], O[1]], ...WALK.path(accA.v), accA.door], to: PTS[boardInfo.k][2] });
+  let ride = null;
+  for (const { node, f } of chain) {
+    if (f.type === 'board' || f.type === 'change') {
+      if (ride) legs.push(ride);
+      const k = stopOf(node);
+      if (f.type === 'change') legs.push({ type: 'change', k, fromK: stopOf(f.from), walk: f.walk, at: PTS[k][2], line: f.line, wait: f.wait });
+      ride = { type: 'ride', line: f.line, wait: f.wait, from: k, to: null, stops: 0, secs: 0, segs: [], p: null, route: null };
+    } else if (f.type === 'ride') {
+      ride.stops++; ride.secs += f.e.secs; ride.to = stopOf(node);
+      ride.segs.push([f.e.p, f.e.j]); if (ride.p == null) { ride.p = f.e.p; ride.route = patRoute[f.e.p]; }
+    }
+  }
+  if (ride) legs.push(ride);
+  const eg = egress.get(end.k);
+  WALK.run(WALK.nearest(DEST.x, DEST.y).v, bus ? 1200 : 2000);
+  const egPts = WALK.path(eg.v).reverse();
+  legs.push({ type: 'walk', len: eg.len, pts: [eg.door, ...egPts, [DEST.x, DEST.y]], to: 'el destino' });
+  TRIP = { total: end.tot, legs, walkOnly: walkSecs, at: [O[0], O[1]], dest: DEST, net };
+  if (bus) {                            // light up the buses of the trip, the rest go grey
+    S.hl.clear(); for (const L of legs) if (L.type === 'ride') S.hl.add(L.line);
+    tripHL = true; updateHL();
+  }
+}
+function segPts(p, j) {                // shape points between stop j and j+1 of pattern p
+  const o = patOff[p], d0 = patDist[o + j], d1 = patDist[o + j + 1], sh = patShape[p];
+  const k0 = shapeOff[sh], k1 = shapeOff[sh + 1];
+  const at = d => {                     // exact point at distance d along the shape (interpolated)
+    let k = k0; while (k < k1 - 2 && shapeCum[k + 1] < d) k++;
+    const a = shapeCum[k], b = shapeCum[k + 1], f = b > a ? Math.min(1, Math.max(0, (d - a) / (b - a))) : 0;
+    return [shapeXY[2 * k] + (shapeXY[2 * k + 2] - shapeXY[2 * k]) * f, shapeXY[2 * k + 1] + (shapeXY[2 * k + 3] - shapeXY[2 * k + 1]) * f];
+  };
+  const out = [at(d0)];
+  for (let k = k0; k < k1; k++) if (shapeCum[k] > d0 && shapeCum[k] < d1) out.push([shapeXY[2 * k], shapeXY[2 * k + 1]]);
+  out.push(at(d1));
+  return out;
+}
+function ridePts(L) {                   // one continuous line for a whole ride (no joins between stations)
+  const out = [];
+  for (const [p, j] of L.segs) for (const q of segPts(p, j)) {
+    const l = out[out.length - 1];
+    if (!l || Math.hypot(l[0] - q[0], l[1] - q[1]) > .5) out.push(q);
+  }
+  return out;
+}
+function drawTrip() {
+  if (!TRIP) return;
+  const c = ctx, u = U;
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  const line = pts => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(sx(x), sy(y)) : c.moveTo(sx(x), sy(y))); };
+  const F = TRIP.focus, now = performance.now();
+  const order = TRIP.legs.map((L, i) => i).sort((a, b) => (a === F) - (b === F));   // the focused step on top
+  for (const i of order) {
+    const L = TRIP.legs[i], on = F == null || F === i, big = F === i ? 1.45 : 1;
+    // when a change is focused, the two rides it joins stay half visible so you see which lines meet
+    const near = F != null && TRIP.legs[F].type === 'change' && Math.abs(i - F) === 1;
+    c.globalAlpha = on ? 1 : near ? .6 : .22;
+    if (L.type === 'walk') {
+      walkLine(L.pts, '#4f8cff', big);
+    } else if (L.type === 'ride') {
+      const col = TRIP.net === 'bus' ? busCol(L.route) : (ROUTES.find(r => r.n === L.line && r.m !== 'emt') || {}).c || '#fff';
+      const segs = [ridePts(L)].filter(pts => pts.length > 1);
+      if (F === i) {                       // glow under the focused ride
+        c.globalAlpha = .35 + .15 * Math.sin(now / 300);
+        for (const pts of segs) { line(pts); c.strokeStyle = col; c.lineWidth = 24 * u; c.stroke(); }
+        c.globalAlpha = 1;
+      }
+      for (const pts of segs) { line(pts); c.strokeStyle = rgba(TH.bg, .9); c.lineWidth = 11 * u * big; c.stroke(); }
+      for (const pts of segs) { line(pts); c.strokeStyle = col; c.lineWidth = 6.5 * u * big; c.stroke(); }
+      for (const k of [L.from, L.to]) {
+        const st = netPts(TRIP.net)[k]; c.fillStyle = '#fff'; c.strokeStyle = col; c.lineWidth = 3 * u;
+        c.beginPath(); c.arc(sx(st[0]), sy(st[1]), 7 * u * big, 0, 6.2832); c.fill(); c.stroke();
+      }
+    } else if (L.type === 'change' && F === i) {   // pulse on the station where you change
+      const st = netPts(TRIP.net)[L.k], x = sx(st[0]), y = sy(st[1]), p = (now % 1300) / 1300;
+      c.globalAlpha = 1 - p; c.strokeStyle = '#ffd23f'; c.lineWidth = 3 * u;
+      c.beginPath(); c.arc(x, y, 10 * u + 26 * u * p, 0, 6.2832); c.stroke();
+      c.globalAlpha = 1; c.fillStyle = '#ffd23f'; c.strokeStyle = '#07090d'; c.lineWidth = 2.5 * u;
+      c.beginPath(); c.arc(x, y, 10 * u, 0, 6.2832); c.fill(); c.stroke();
+    }
+  }
+  c.globalAlpha = 1;
+  c.restore();
+}
+function legPoints(L) {
+  if (L.type === 'walk') return L.pts;
+  if (L.type === 'ride') return ridePts(L);
+  const st = netPts(TRIP.net)[L.k]; return [[st[0] - 700, st[1] - 700], [st[0] + 700, st[1] + 700]];
+}
+function focusLeg(i) {                  // click on a step: highlight it on the map and frame it
+  TRIP.focus = TRIP.focus === i ? null : i;
+  if (TRIP.focus == null) frameTrip();
+  else frameBox(legPoints(TRIP.legs[i]));
+  renderDestInfo();
+}
+function frameBox(pts) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const [fL, fR, fT, fB] = freeArea(), freeW = fR - fL, freeH = (fB - fT) * .78;
+  const sc = Math.min(freeW / Math.max(x1 - x0, 400), freeH / Math.max(y1 - y0, 400)) * .9;
+  flyTo((x0 + x1) / 2 - ((fL + fR) / 2 - S.W / 2) / sc, (y0 + y1) / 2 + ((fT + fB) / 2 - S.H / 2) / sc + (fB - fT) * .04 / sc, sc);   // a little room on top for the pin label
+}
+function tripHtml() {
+  if (!DEST) return '';
+  const O = origin();
+  if (!O) return ME.on ? '<div class="small" style="margin:6px 0">Buscando tu ubicación…</div>'
+    : '<div class="small" style="margin:6px 0">Escribe un origen en «Desde» o</div><button class="walkbtn trip-geo">📍 Usar mi ubicación para ver la ruta</button>';
+  if (Math.hypot(O[0] - DEST.x, O[1] - DEST.y) > 40000)
+    return `<div class="small" style="margin:6px 0">${ORIG ? 'El origen' : 'Tu ubicación'} está fuera de Madrid: no puedo calcular la ruta.</div>`;
+  if (!TRIP) return '<div class="small" style="margin:6px 0">No encuentro ruta desde ese origen.</div>';
+  const mins = s2 => Math.max(1, Math.round(s2 / 60));
+  const arrive = fmt(S.t + TRIP.total);
+  let h = `<div class="dh">${TRIP.net === 'bus' ? 'En autobús' : 'En metro'} · ${ORIG ? 'desde ' + ORIG.label : 'desde tu ubicación'}</div><div class="trip"><div class="tt"><b>${mins(TRIP.total)} min</b> · llegas a las ${arrive}</div><div class="small" style="margin:-2px 0 4px">Pulsa un paso para verlo en el mapa</div><ol>`;
+  TRIP.legs.forEach((L, i) => {
+    const li = `<li data-leg="${i}" class="${TRIP.focus === i ? 'on' : ''}">`;
+    if (L.type === 'walk') h += `${li}<span class="ic">🚶</span><span>Camina ${mins(L.len / WALK_MPM * 60)} min (${L.len < 1000 ? Math.round(L.len / 10) * 10 + ' m' : (L.len / 1000).toFixed(1).replace('.', ',') + ' km'}) hasta <b>${L.to}</b></span></li>`;
+    else if (L.type === 'change') h += L.walk > 20
+      ? `${li}<span class="ic">🔁</span><span>Cambia: camina ~${Math.round(L.walk / 10) * 10} m hasta la parada <b>${L.at}</b></span></li>`
+      : `${li}<span class="ic">🔁</span><span>Cambia de línea en <b>${L.at}</b></span></li>`;
+    else if (TRIP.net === 'bus') {
+      const col = busCol(L.route);
+      const chip = `<span class="c b" style="background:${col};color:${luminance(col) > .6 ? '#111' : '#fff'}">${L.line}</span>`;
+      h += `${li}<span class="ic">${chip}</span><span>Bus ${L.line} dirección <b>${busDest(L.p)}</b>: ${L.stops} ${L.stops === 1 ? 'parada' : 'paradas'} hasta <b>${BUSSTOPS[L.to][2]}</b> · ${mins(L.secs)} min <span class="small">(espera ~${mins(L.wait)} min)</span></span></li>`;
+    } else {
+      const R = ROUTES.find(r => r.n === L.line && r.m !== 'emt');
+      const chip = `<span class="c" style="background:${R.c};color:${luminance(R.c) > .6 ? '#111' : '#fff'}">${R.n}</span>`;
+      h += `${li}<span class="ic">${chip}</span><span>Línea ${L.line} dirección <b>${patDest(L.p)}</b>: ${L.stops} ${L.stops === 1 ? 'parada' : 'paradas'} hasta <b>${STATIONS[L.to][2]}</b> · ${mins(L.secs)} min <span class="small">(espera ~${mins(L.wait)} min)</span></span></li>`;
+    }
+  });
+  h += '</ol>';
+  if (TRIP.legs.length > 1 && isFinite(TRIP.walkOnly)) h += `<div class="small">Andando todo el camino: ${mins(TRIP.walkOnly)} min.</div>`;
+  h += TRIP.net === 'bus'
+    ? '<div class="small">En autobús EMT, según su horario programado; esperas estimadas. Pulsa Metro para ir en metro.</div></div>'
+    : '<div class="small">En metro, según su horario programado; esperas estimadas. Pulsa Bus para ir en autobús.</div></div>';
+  return h;
+}
+
+function renderDestInfo() {
+  const box = $('destinfo');
+  if (!DEST) { box.innerHTML = ''; return; }
+  const walk = len => { const m = Math.round(len / 10) * 10; return `${m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km'} · ${Math.max(1, Math.round(len / WALK_MPM))} min`; };
+  let h = '';
+  if (DEST.stations.length) {
+    h += '<div class="dh">Metro cerca</div>';
+    DEST.stations.forEach((it, j) => {
+      const s2 = STATIONS[it.k];
+      const lines = [...new Map(s2[3].filter(r => ROUTES[r].m !== 'emt').map(r => [ROUTES[r].n, ROUTES[r]])).values()];
+      h += `<div class="it${DEST.sel === it ? ' sel' : ''}" data-s="${j}"><span class="chips">${lines.map(l => `<span class="c" style="background:${l.c};color:${luminance(l.c) > .6 ? '#111' : '#fff'}">${l.n}</span>`).join('')}</span><span class="nm">${s2[2]}</span><span class="ds">${walk(it.len)}</span></div>`;
+    });
+  }
+  if (DEST.stops.length) {
+    h += '<div class="dh">Paradas de autobús cerca</div>';
+    DEST.stops.forEach((it, j) => {
+      const b = BUSSTOPS[it.k], lines = busLinesAt(it.k);
+      const chips = lines.slice(0, 9).map(n => `<span class="c b">${n}</span>`).join('') + (lines.length > 9 ? `<span class="c" style="color:var(--dim)">+${lines.length - 9}</span>` : '');
+      h += `<div class="it col${DEST.sel === it ? ' sel' : ''}" data-b="${j}"><div class="r1"><span class="nm" title="${b[2]} · parada ${b[3]}">${b[2]} <small class="small">· ${b[3]}</small></span><span class="ds">${walk(it.len)}</span></div><span class="chips">${chips}</span></div>`;
+    });
+  }
+  if (!h) h = '<div class="small" style="margin-top:6px">No hay metro ni autobús a menos de 2 km a pie.</div>';
+  box.innerHTML = tripHtml() + h;
+  box.querySelectorAll('[data-leg]').forEach(el => el.onclick = () => focusLeg(+el.dataset.leg));
+  const g = box.querySelector('.trip-geo');
+  if (g) g.onclick = useMyLocation;
+  box.querySelectorAll('[data-s]').forEach(el => el.onclick = () => { const it = DEST.stations[+el.dataset.s]; DEST.sel = it; openCard(it.k); renderDestInfo(); });
+  box.querySelectorAll('[data-b]').forEach(el => el.onclick = () => { const it = DEST.stops[+el.dataset.b]; DEST.sel = it; openCard(it.k, 'bus'); renderDestInfo(); });
+}
+function drawOrig() {
+  if (!ORIG) return;
+  const c = ctx, u = U, x = sx(ORIG.x), y = sy(ORIG.y);
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 8 * u;
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 11 * u, 0, 6.2832); c.fill(); c.shadowBlur = 0;
+  c.fillStyle = '#2fbf71'; c.beginPath(); c.arc(x, y, 8 * u, 0, 6.2832); c.fill();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 3.2 * u, 0, 6.2832); c.fill();
+  c.font = `700 ${13 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
+  const t = 'Desde · ' + ORIG.label, w = c.measureText(t).width + 18 * u, bh = 24 * u, bx = x - w / 2, by = y + 16 * u;
+  c.fillStyle = rgba(TH.bg, .88); c.strokeStyle = '#2fbf71'; c.lineWidth = 1.5 * u;
+  c.beginPath(); c.roundRect(bx, by, w, bh, 7 * u); c.fill(); c.stroke();
+  c.fillStyle = TH.text || '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, by + bh / 2 + .5 * u);
+  c.restore();
+}
+function drawDest() {
+  if (!DEST) return;
+  const c = ctx, u = U;
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  const it = DEST.sel;
+  if (it && it.pts && !TRIP) {
+    walkLine(it.pts, '#ff7a1a');
+    const [ex, ey] = it.end;
+    c.fillStyle = '#fff'; c.strokeStyle = '#ff7a1a'; c.lineWidth = 3 * u;
+    c.beginPath(); c.arc(sx(ex), sy(ey), 6.5 * u, 0, 6.2832); c.fill(); c.stroke();
+  }
+  // pin
+  const x = sx(DEST.x), y = sy(DEST.y), R = 11 * u;
+  c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 8 * u;
+  c.fillStyle = '#ff7a1a';
+  c.beginPath(); c.moveTo(x, y);
+  c.bezierCurveTo(x - R * .9, y - R * 1.2, x - R * 1.25, y - R * 1.7, x - R * 1.25, y - R * 2.35);
+  c.arc(x, y - R * 2.35, R * 1.25, Math.PI, 0);
+  c.bezierCurveTo(x + R * 1.25, y - R * 1.7, x + R * .9, y - R * 1.2, x, y);
+  c.fill(); c.shadowBlur = 0;
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y - R * 2.35, R * .5, 0, 6.2832); c.fill();
+  // label
+  c.font = `700 ${14 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
+  const w = c.measureText(DEST.label).width + 22 * u, bh = 28 * u, bx = x - w / 2, by = y - R * 3.9 - bh;
+  c.fillStyle = 'rgba(14,18,25,.94)'; c.strokeStyle = '#ff7a1a'; c.lineWidth = 1.5 * u;
+  roundRect(c, bx, by, w, bh, 8 * u); c.fill(); c.stroke();
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(DEST.label, x, by + bh / 2 + .5);
   c.restore();
 }
 
@@ -964,6 +1813,66 @@ if (patStation) {
     const p = tripPat[i];
     let l = patTrips.get(p); if (!l) patTrips.set(p, l = []); l.push(i);
   }
+}
+// ---------------------------------------------------------------------------------------------- EMT real time (proxy.py)
+// The page asks proxy.py (on this Mac) for real arrivals; the EMT credentials never reach the browser.
+// real-time EMT: /api on the same site (Vercel functions online, proxy.py at home); from file:// try the local proxy
+const LIVE = { base: location.protocol === 'file:' ? 'http://localhost:8651' : '', ok: false };
+fetch(LIVE.base + '/api/ping').then(r => r.json()).then(d => { LIVE.ok = !!d.auth; if (CARD) renderCard(true); }).catch(() => {});
+function fetchLive(card) {
+  const code = BUSSTOPS[card.k][3];
+  card.liveReq = performance.now();
+  fetch(`${LIVE.base}/api/arrivals?stop=${encodeURIComponent(code)}`).then(r => r.json()).then(d => {
+    if (CARD !== card) return;
+    if (d.ok) { card.live = d; card.liveRecv = performance.now(); card.liveErr = null; }
+    else card.liveErr = d.error || 'error';
+    renderCard(true);
+  }).catch(e => { if (CARD === card) { card.liveErr = 'el proxy no responde'; renderCard(true); } });
+}
+function liveSecs(a) { return a.secs == null ? null : a.secs - (performance.now() - CARD.liveRecv) / 1000; }
+function liveHtml() {
+  const L = CARD.live, groups = new Map();
+  for (const a of L.arrivals) {
+    const key = a.line + '|' + a.dest;
+    let g = groups.get(key); if (!g) groups.set(key, g = { line: a.line, dest: a.dest, items: [] }); g.items.push(a);
+  }
+  const grp = n => n.startsWith('N') ? 2 : /^\d+$/.test(n) ? 0 : 1;
+  const list = [...groups.values()].sort((a, b) => grp(a.line) - grp(b.line) || (parseInt(a.line.replace(/\D/g, '')) || 0) - (parseInt(b.line.replace(/\D/g, '')) || 0) || a.line.localeCompare(b.line));
+  let html = '<div class="livehd"><span class="ldot"></span>EN VIVO · EMT</div>';
+  if (!list.length) html += '<div class="foot">La EMT no da llegadas para esta parada ahora mismo.</div>';
+  for (const g of list) {
+    const cc = busColorOf.get(g.line) || '#0178BC';
+    const secs = g.items.map(liveSecs).filter(x => x != null).slice(0, 2);
+    if (secs.length && secs[0] < 45) CARD.arriving = true;
+    const parts = secs.map(dt => dt < 45 ? `<span class="now" style="animation-delay:-${Math.round(performance.now() % 500)}ms">llegando</span>` : `<b>${Math.round(dt / 60)}</b>`);
+    const unit = secs.some(dt => dt >= 45) ? ' min' : '';
+    const d0 = g.items[0].dist;
+    const far = d0 != null && d0 !== '' ? ` <span class="small">· ${d0 >= 1000 ? (d0 / 1000).toFixed(1).replace('.', ',') + ' km' : d0 + ' m'}</span>` : '';
+    html += `<div class="sl"><span class="chip bus" style="background:${cc};color:${luminance(cc) > .6 ? '#111' : '#fff'}">${g.line}</span><div>`
+      + `<div class="dir"><span title="${g.dest}">→ ${g.dest}</span><span class="t">${secs.length ? parts.join(' · ') + unit : '—'}${far}</span></div></div></div>`;
+  }
+  const ago = Math.round((performance.now() - CARD.liveRecv) / 1000);
+  html += `<div class="foot">Tiempo real de la EMT · actualizado hace ${ago} s</div>`;
+  return html;
+}
+// real positions of the buses coming to the open stop (when the API gives them)
+function drawLiveBuses() {
+  if (!CARD || CARD.kind !== 'bus' || !CARD.live) return;
+  const c = ctx, u = U, now = performance.now();
+  c.save();
+  c.font = `700 ${11 * u}px -apple-system, "Segoe UI", Inter, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const a of CARD.live.arrivals) {
+    if (a.lon == null || a.lat == null) continue;
+    const [mx, my] = utmLocal(+a.lon, +a.lat), x = sx(mx), y = sy(my);
+    if (x < -30 || y < -30 || x > S.W + 30 || y > S.H + 30) continue;
+    const p = (now % 1400) / 1400;
+    c.globalAlpha = 1 - p; c.strokeStyle = '#3dff8a'; c.lineWidth = 2.5 * u;
+    c.beginPath(); c.arc(x, y, 9 * u + 16 * u * p, 0, 6.2832); c.stroke(); c.globalAlpha = 1;
+    c.fillStyle = '#0b1f14'; c.strokeStyle = '#3dff8a'; c.lineWidth = 2.5 * u;
+    c.beginPath(); c.arc(x, y, 11 * u, 0, 6.2832); c.fill(); c.stroke();
+    c.fillStyle = '#3dff8a'; c.fillText(a.line, x, y + .5);
+  }
+  c.restore();
 }
 function busDest(p) { const h = HEADS[patHead[p]] || ''; return h.charAt(0).toUpperCase() + h.slice(1); }
 function departures(k, t, kind) {
@@ -1029,7 +1938,7 @@ function drawSelected() {
     const cx0 = (cr.left - vr.left) * k2, cy0 = (cr.top - vr.top) * k2, cx1 = (cr.right - vr.left) * k2, cy1 = (cr.bottom - vr.top) * k2;
     const tx = Math.max(cx0, Math.min(cx1, x)), ty = Math.max(cy0, Math.min(cy1, y));
     if (Math.hypot(tx - x, ty - y) > r + 10 * u) {
-      c.setLineDash([4 * u, 4 * u]); c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1.5 * u;
+      c.setLineDash([4 * u, 4 * u]); c.strokeStyle = rgba(TH.ghost, .55); c.lineWidth = 1.5 * u;
       c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke(); c.setLineDash([]);
     }
   }
@@ -1048,7 +1957,7 @@ function drawSelected() {
   c.restore();
 }
 function walkTxt(len) {
-  const m = Math.round(len / 10) * 10, min = Math.max(1, Math.round(len * 1.3 / 80));
+  const m = Math.round(len / 10) * 10, min = Math.max(1, Math.round(len / WALK_MPM));
   return `${m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km'} · ${min} min a pie`;
 }
 function fmtWait(dt) { return dt < 45 ? '<span class="now">llegando</span>' : `<b>${Math.round(dt / 60)}</b> min`; }
@@ -1063,9 +1972,13 @@ function renderCard(force) {
     card.style.left = Math.max(0, Math.min(innerWidth - 60, cardPin[0])) + 'px';
     card.style.top = Math.max(0, Math.min(innerHeight - 40, cardPin[1])) + 'px';
   } else {
+    // keep clear of the side panel when it is visible
+    const pr = $('panel').classList.contains('hidden') ? null : $('panel').getBoundingClientRect();
+    const minL = pr ? pr.right + 12 : 8, right = innerWidth - 12;
     let left = px + 18, top = py - h / 2;
-    if (left + w > innerWidth - 12) left = px - w - 18;
-    card.style.left = Math.max(8, left) + 'px';
+    if (left + w > right) left = px - w - 18;
+    if (left + w > right) left = right - w;
+    card.style.left = Math.max(minL, left) + 'px';
     card.style.top = Math.max(8, Math.min(innerHeight - h - 8, top)) + 'px';
   }
   const now = performance.now();
@@ -1073,8 +1986,13 @@ function renderCard(force) {
   CARD.last = now;
   const lines = departures(CARD.k, S.t, CARD.kind);
   CARD.arriving = false;
+  // real time for bus stops, refreshed every 20 s (the proxy caches 15 s)
+  const useLive = isBus && LIVE.ok && S.live;
+  if (useLive && (!CARD.liveReq || now - CARD.liveReq > 20000)) fetchLive(CARD);
   let html = `<div class="hd" title="Arrastra para mover la ficha · doble clic para volver a la estación"><span class="grip">⋮⋮</span><b>${st[2]}${isBus ? ` <span class="small" style="font-weight:500">· parada ${st[3]}</span>` : ''}</b><button class="x" title="Cerrar (Esc)">×</button></div>`;
-  for (const l of lines) {
+  if (useLive && CARD.live) html += liveHtml();
+  else if (useLive && !CARD.liveErr) html += '<div class="livehd"><span class="ldot"></span>Consultando la EMT…</div>';
+  for (const l of (useLive && CARD.live ? [] : lines)) {
     const R = ROUTES[l.r];
     const cc = isBus ? (busColorOf.get(R.n) || R.oc || '#0178BC') : R.c;
     html += `<div class="sl"><span class="chip${isBus ? ' bus' : ''}" style="background:${cc};color:${luminance(cc) > .6 ? '#111' : '#fff'}">${R.n}</span><div>`;
@@ -1089,8 +2007,13 @@ function renderCard(force) {
     }
     html += '</div></div>';
   }
-  if (!lines.length) html += `<div class="foot">Ningún ${isBus ? 'autobús' : 'tren'} en la próxima hora y media.</div>`;
-  html += `<div class="foot">Horario programado · ${S.speed <= 10 ? fmtS(S.t) : fmt(S.t)}${S.live ? ' · en directo' : ''}</div>`;
+  if (!(useLive && CARD.live)) {
+    if (!lines.length) html += `<div class="foot">Ningún ${isBus ? 'autobús' : 'tren'} en la próxima hora y media.</div>`;
+    html += `<div class="foot">Horario programado · ${S.speed <= 10 ? fmtS(S.t) : fmt(S.t)}${S.live ? ' · en directo' : ''}</div>`;
+    if (isBus && CARD.liveErr) html += `<div class="foot">Tiempo real no disponible: ${CARD.liveErr}</div>`;
+    else if (isBus && !LIVE.ok) html += '<div class="foot">Para ver la EMT en tiempo real, abre el mapa con <code>python3 proxy.py</code>.</div>';
+    else if (isBus && !S.live) html += '<div class="foot">El tiempo real solo se muestra en directo.</div>';
+  }
   // walking route from my position (metro stations)
   const mine = !isBus && ROUTE && ROUTE.k === CARD.k;
   if (isBus) { /* no walking route to bus stops for now */ }
@@ -1121,7 +2044,7 @@ function draw() {
   const ds = dotScale();
   // buses first, then trains on top (active list is in trip order, so two passes)
   const rb = 1.5 * U * ds;
-  const bspr = S.icons && busSprite;
+  const badges = S.icons;                    // "Iconos": each bus shows its line number
   for (const pass of [0, 1]) {               // other lines (dimmed) first, highlighted ones on top
     for (let k = 0; k < nActive; k++) {
       const i = active[k];
@@ -1129,14 +2052,18 @@ function draw() {
       const ri = patRoute[tripPat[i]], hi = hlActive && routeHi[ri];
       if ((hi ? 1 : 0) !== pass) continue;
       const big = hi ? 1.45 : 1, bs = 10.5 * U * ds * big;
-      if (hi) {                              // halo in the line colour
+      if (hi && !badges) {                   // halo in the line colour
         ctx.globalAlpha = .4; ctx.fillStyle = busCol(ri);
         ctx.beginPath(); ctx.arc(activeX[k], activeY[k], bs * .78, 0, 6.2832); ctx.fill();
       }
-      ctx.globalAlpha = hlActive && !hi ? .22 : 1;
-      if (bspr) ctx.drawImage(bspr, activeX[k] - bs / 2, activeY[k] - bs / 2, bs, bs);
-      else {
-        ctx.fillStyle = hi ? '#fff' : '#cfe6ff';
+      ctx.globalAlpha = hlActive && !hi ? (badges ? .55 : .22) : 1;
+      if (badges) {
+        // context buses go neutral grey while lines are highlighted, so only the picked colours read as data
+        const spr = lineBadge(ROUTES[ri].n, hi ? busCol(ri) : hlActive ? (TH.light ? '#a8a49c' : '#4a4f57') : null);
+        const h = 13 * U * ds * (hi ? 1.3 : 1), w = h * spr.width / spr.height;
+        ctx.drawImage(spr, activeX[k] - w / 2, activeY[k] - h / 2, w, h);
+      } else {
+        ctx.fillStyle = hi ? TH.strong : TH.bus;
         const q = rb * big * (hi ? 1.4 : 1);
         ctx.fillRect(activeX[k] - q, activeY[k] - q, q * 2, q * 2);
       }
@@ -1151,7 +2078,7 @@ function draw() {
       const ri = patRoute[tripPat[i]];
       if (routeHi[ri] !== pass) continue;
       if (!pass) {                           // trains of the other lines: small and faint
-        ctx.fillStyle = 'rgba(255,255,255,.22)';
+        ctx.fillStyle = rgba(TH.ghost, .22);
         ctx.beginPath(); ctx.arc(activeX[k], activeY[k], rt * .55, 0, 6.2832); ctx.fill();
         continue;
       }
@@ -1179,8 +2106,12 @@ function draw() {
     }
   }
   drawFlashes();
-  drawRoute();
+  if (!TRIP) drawRoute();
+  drawTrip();
+  drawOrig();
+  drawDest();
   drawSelected();
+  drawLiveBuses();
   drawMe();
   renderCard(false);
   drawHUD();
@@ -1199,37 +2130,35 @@ function credits() {
     : 'Horarios: GTFS de EMT Madrid · Calles: © OpenStreetMap';
 }
 const MODE_NAME = { metro: 'trenes de metro', ligero: 'tranvías de Metro Ligero', cercanias: 'trenes de Cercanías', emt: 'autobuses EMT' };
-const MODE_DOT = { metro: '#ffffff', ligero: '#4f9fd9', cercanias: '#e30613', emt: '#cfe6ff' };
+const MODE_DOT = { metro: TH.strong, ligero: '#4f9fd9', cercanias: '#e30613', emt: TH.bus };
 const metroLines = ROUTES.filter(r => r.m === 'metro' || r.m === 'ligero')
   .filter((r, i, a) => a.findIndex(q => q.n === r.n) === i)
   .sort((a, b) => (a.m > b.m) - (a.m < b.m) || (parseInt(a.n) || 99) - (parseInt(b.n) || 99) || a.n.localeCompare(b.n));
 
-const legendHits = [];
 function drawHUD() {
   const c = ctx, W = S.W, H = S.H, u = U, pad = 44 * u;
   const portrait = H > W * 1.2;
   c.save();
   c.textBaseline = 'alphabetic';
+  { drawLegendAndCredits(c, W, H, u, pad, portrait); c.restore(); return; }   // title, clock and counters live in the panel
   // soft vignette behind text
   const g = c.createLinearGradient(0, 0, 0, H * .3);
-  g.addColorStop(0, 'rgba(7,9,13,.75)'); g.addColorStop(1, 'rgba(7,9,13,0)');
+  g.addColorStop(0, rgba(TH.bg, .75)); g.addColorStop(1, rgba(TH.bg, 0));
   c.fillStyle = g; c.fillRect(0, 0, W, H * .3);
   const g2 = c.createLinearGradient(0, H, 0, H * .62);
-  g2.addColorStop(0, 'rgba(7,9,13,.85)'); g2.addColorStop(1, 'rgba(7,9,13,0)');
+  g2.addColorStop(0, rgba(TH.bg, .85)); g2.addColorStop(1, rgba(TH.bg, 0));
   c.fillStyle = g2; c.fillRect(0, H * .62, W, H * .38);
 
-  c.fillStyle = '#e6ebf2';
+  c.fillStyle = TH.text;
   c.font = `700 ${40 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
   c.fillText('Madrid en movimiento', pad, pad + 34 * u);
-  c.fillStyle = '#8a96a8';
+  c.fillStyle = TH.dim;
   c.font = `400 ${21 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
-  const names = ['metro', 'ligero', 'cercanias', 'emt'].filter(m => modesPresent.includes(m) && S.layers[m]).map(m => LAYER_NAME[m]);
-  const what = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0] || '';
-  c.fillText(`${what} · ${DATE_TXT}`, pad, pad + 68 * u);
+  c.fillText(subtitle(), pad, pad + 68 * u);
 
   // clock
   const clockY = H - pad - (portrait ? 230 : 120) * u;
-  c.fillStyle = '#ffffff';
+  c.fillStyle = TH.strong;
   c.font = `200 ${118 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
   const clockTxt = S.speed <= 10 ? fmtS(S.t) : fmt(S.t);
   c.fillText(clockTxt, pad - 6 * u, clockY);
@@ -1249,6 +2178,29 @@ function drawHUD() {
   let y = clockY + 44 * u;
   c.font = `500 ${21 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
   let x = pad;
+  const items = hudItems();
+  for (const [col, txt] of items) {
+    const w = c.measureText(txt).width + 20 * u;
+    if (x + w > (portrait ? W - pad : W * .62) && x > pad) { x = pad; y += 30 * u; }
+    c.fillStyle = col;
+    c.beginPath(); c.arc(x + 7 * u, y - 7 * u, 6 * u, 0, 6.2832); c.fill();
+    c.fillStyle = TH.text; c.fillText(txt, x + 20 * u, y);
+    x += w + 30 * u;
+  }
+
+  // daily curve
+  const cw = portrait ? W - 2 * pad : Math.min(560 * u, W * .38), ch = 64 * u;
+  const cx0 = pad, cy0 = y + 24 * u;
+  drawCurve(c, cx0, cy0, cw, ch);
+  drawLegendAndCredits(c, W, H, u, pad, portrait);
+  c.restore();
+}
+function subtitle() {
+  const names = ['metro', 'ligero', 'cercanias', 'emt'].filter(m => modesPresent.includes(m) && S.layers[m]).map(m => LAYER_NAME[m]);
+  const what = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0] || '';
+  return `${what} · ${DATE_TXT}`;
+}
+function hudItems() {
   const items = [];
   for (const m of [...modesPresent].reverse()) {
     if (!S.layers[m]) continue;
@@ -1264,20 +2216,14 @@ function drawHUD() {
       }
     } else items.push([MODE_DOT[m], `${thousands(counts[m])} ${MODE_NAME[m]}`]);
   }
-  for (const [col, txt] of items) {
-    const w = c.measureText(txt).width + 20 * u;
-    if (x + w > (portrait ? W - pad : W * .62) && x > pad) { x = pad; y += 30 * u; }
-    c.fillStyle = col;
-    c.beginPath(); c.arc(x + 7 * u, y - 7 * u, 6 * u, 0, 6.2832); c.fill();
-    c.fillStyle = '#e6ebf2'; c.fillText(txt, x + 20 * u, y);
-    x += w + 30 * u;
+  return items;
+}
+function drawLegendAndCredits(c, W, H, u, pad, portrait) {
+  if (isSheet() && !$('panel').classList.contains('hidden')) {   // phone: lines are in the sheet; credits on top
+    c.fillStyle = rgba(TH.dim, .75); c.font = `400 ${10 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
+    c.textAlign = 'right'; c.fillText(credits().replace(/ \(.*?\)/, ''), W - 10 * u, 16 * u); c.textAlign = 'left';
+    return;
   }
-
-  // daily curve
-  const cw = portrait ? W - 2 * pad : Math.min(560 * u, W * .38), ch = 64 * u;
-  const cx0 = pad, cy0 = y + 24 * u;
-  drawCurve(c, cx0, cy0, cw, ch);
-
   // line legend
   if (metroLines.length && S.layers.metro !== false) {
     const r = 15 * u, gap = 6 * u;
@@ -1286,7 +2232,6 @@ function drawHUD() {
     let ly = portrait ? pad + 112 * u : H - pad - 40 * u;
     c.font = `700 ${13 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
     c.textAlign = 'center';
-    legendHits.length = 0;
     metroLines.forEach((l, k) => {
       const px = lx + (k % perRow) * (2 * r + gap) + r, py = ly + Math.floor(k / perRow) * (2 * r + gap) + r;
       const sel = S.hl.has(l.n);
@@ -1295,16 +2240,15 @@ function drawHUD() {
       c.fillStyle = l.c; c.beginPath(); c.arc(px, py, r, 0, 6.2832); c.fill();
       c.fillStyle = luminance(l.c) > .6 ? '#111' : '#fff';
       c.fillText(l.n, px, py + 4.5 * u);
-      legendHits.push([px, py, r + 4 * u, l.n]);
     });
     c.globalAlpha = 1;
     c.textAlign = 'left';
   }
-  c.fillStyle = 'rgba(138,150,168,.7)';
+  c.fillStyle = rgba(TH.dim, .8);
   c.font = `400 ${13 * u}px -apple-system, "Segoe UI", Inter, sans-serif`;
   c.textAlign = 'right';
   c.fillText(credits(), W - pad, H - 16 * u);
-  c.restore();
+  c.textAlign = 'left';
 }
 
 function fmtS(t) { return fmt(t) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); }
@@ -1316,7 +2260,8 @@ function luminance(hex) {
   return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
 }
 
-function drawCurve(c, x0, y0, w, h) {
+function drawCurve(c, x0, y0, w, h, us) {
+  const u = us == null ? U : us;
   const cv = META.curve, keys = Object.keys(cv.counts).filter(m => S.layers[m]);
   if (!keys.length) return;
   const n = cv.counts[keys[0]].length;
@@ -1330,19 +2275,24 @@ function drawCurve(c, x0, y0, w, h) {
   c.beginPath(); c.moveTo(X(tA), y0 + h);
   for (let k = 0; k < n; k++) { const t = cv.t0 + k * cv.step; if (t < tA || t > tB) continue; c.lineTo(X(t), y0 + h - total[k] / peak * h); }
   c.lineTo(X(tB), y0 + h); c.closePath();
-  c.fillStyle = 'rgba(143,200,255,.13)'; c.fill();
+  c.fillStyle = rgba(TH.net, .14); c.fill();
   // played part
   c.save(); c.beginPath(); c.rect(x0, y0 - 2, X(S.t) - x0, h + 4); c.clip();
-  c.fillStyle = 'rgba(143,200,255,.38)'; c.fill(); c.restore();
-  c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1;
+  c.fillStyle = rgba(TH.net, .4); c.fill(); c.restore();
+  c.strokeStyle = rgba(TH.ghost, .15); c.lineWidth = 1;
   c.beginPath(); c.moveTo(x0, y0 + h + .5); c.lineTo(x0 + w, y0 + h + .5); c.stroke();
   // ticks
-  c.fillStyle = 'rgba(138,150,168,.8)'; c.font = `400 ${12 * U}px -apple-system, "Segoe UI", sans-serif`;
+  c.fillStyle = rgba(TH.dim, .9); c.font = `400 ${12 * u}px -apple-system, "Segoe UI", sans-serif`;
   c.textAlign = 'center';
-  for (let hh = Math.ceil(tA / 3600 / 3) * 3; hh * 3600 <= tB; hh += 3) c.fillText(String(hh % 24).padStart(2, '0') + 'h', X(hh * 3600), y0 + h + 17 * U);
+  const every = w < 400 ? 6 : 3;
+  for (let hh = Math.ceil(tA / 3600 / every) * every; hh * 3600 <= tB; hh += every) {
+    const tx = X(hh * 3600);
+    c.textAlign = tx < x0 + 14 ? 'left' : tx > x0 + w - 14 ? 'right' : 'center';
+    c.fillText(String(hh % 24).padStart(2, '0') + 'h', tx, y0 + h + 17 * u);
+  }
   c.textAlign = 'left';
   // cursor
-  c.fillStyle = '#fff'; c.fillRect(X(S.t) - 1, y0 - 4 * U, 2, h + 4 * U);
+  c.fillStyle = TH.strong; c.fillRect(X(S.t) - 1, y0 - 4 * u, 2, h + 4 * u);
 }
 
 // ---------------------------------------------------------------------------------------------- loop
@@ -1366,32 +2316,6 @@ function frame(now) {
 
 // ---------------------------------------------------------------------------------------------- UI
 const $ = id => document.getElementById(id);
-const timeIn = $('time');
-timeIn.min = T0; timeIn.max = T1;
-timeIn.addEventListener('input', () => { S.live = false; S.t = +timeIn.value; clearTrails(); });
-$('play').onclick = () => { S.live = false; S.playing = !S.playing; };
-$('speed').onchange = e => { S.live = false; S.speed = +e.target.value; };
-document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.live = false; S.t = hm(b.dataset.t); clearTrails(); });
-// day selector + "Ahora"
-(function () {
-  const sel = $('day'), CAL = window.MADRID_CAL, today = VIEW.now().date;
-  const dates = Object.keys(CAL.days).filter(d => d >= VIEW.addDays(today, -1)).slice(0, 21);
-  if (!dates.includes(VIEW.date)) dates.unshift(VIEW.date);
-  for (const d of dates) {
-    const o = document.createElement('option');
-    const dd = new Date(d + 'T12:00:00');
-    o.value = d;
-    o.textContent = (d === today ? 'Hoy · ' : '') + `${DIAS[dd.getDay()]} ${dd.getDate()} ${MESES[dd.getMonth()].slice(0, 3)}`
-      + (CAL.holidays.includes(d) ? ' (festivo)' : '');
-    o.selected = d === VIEW.date;
-    sel.appendChild(o);
-  }
-  sel.onchange = () => { location.search = `?date=${sel.value}&t=${fmt(S.t)}`; };
-  $('now').onclick = () => {
-    if (VIEW.now().date === VIEW.date) { S.live = true; S.speed = 1; $('speed').value = '1'; clearTrails(); }
-    else location.search = '';
-  };
-})();
 $('me').onclick = () => {
   if (ME.on && ME.x != null) { if (Math.hypot(ME.x, ME.y) < 35000) flyTo(ME.x, ME.y, Math.min(S.W, S.H) / 3500); else stopGeo(); }
   else if (ME.on) stopGeo();
@@ -1420,9 +2344,11 @@ function setMode(m) {
   $('linebox').classList.toggle('off', m !== 'metro');
   $('busbox').classList.toggle('off', m !== 'emt');
   if (S.hl.size) S.hl.clear();
+  tripHL = false;
   updateHL();
   closeCard();
   ROUTE = null;
+  if (typeof DEST !== 'undefined' && DEST) { TRIP = null; planTrip(); renderDestInfo(); if (TRIP) frameTrip(); }
   dirtyBase = true; clearTrails();
 }
 for (const m of ['emt', 'metro', 'ligero', 'cercanias'].filter(m => modesPresent.includes(m))) {
@@ -1485,6 +2411,45 @@ $('busq').addEventListener('keydown', e => {
   e.stopPropagation();
 });
 $('allBus').onclick = () => { S.hl.clear(); updateHL(); };
+// destination search box
+if (!ADDR) $('dest').hidden = true;
+$('panelhint').onclick = togglePanel;
+// phone sheet: starts closed (title, clock and Bus/Metro visible); opens when you search or tap the bar
+function fitSheet() {                   // closed sheet = down to the Bus / Metro buttons
+  const m = $('modes'); $('panel').style.setProperty('--collapsed', (m.offsetTop + m.offsetHeight + 16 + 14) + 'px');
+}
+function setSheet(open) {
+  if (!isSheet()) return;
+  fitSheet();
+  $('panel').classList.toggle('collapsed', !open);
+  setTimeout(() => { dirtyBase = true; }, 280);
+}
+if (isSheet()) { fitSheet(); $('panel').classList.add('collapsed'); }
+addEventListener('resize', () => { if (isSheet()) fitSheet(); else $('panel').classList.remove('collapsed'); });
+$('sheetbar').onclick = () => setSheet($('panel').classList.contains('collapsed'));
+for (const id of ['fromq', 'destq', 'busq']) $(id).addEventListener('focus', () => setSheet(true));
+for (const f of ['from', 'to']) {
+  const q = $(FIELD[f].q), box = $(FIELD[f].sug);
+  q.addEventListener('input', () => { sugField = f; q.classList.remove('me'); sugIdx = 0; renderSug(); });
+  q.addEventListener('focus', () => {
+    sugField = f;
+    if (q.classList.contains('me')) { q.value = ''; q.classList.remove('me'); }   // typing replaces «Mi ubicación»
+    renderSug();
+  });
+  q.addEventListener('blur', () => setTimeout(() => { box.classList.remove('show'); if (f === 'from') updateFromUI(); }, 150));
+  q.addEventListener('keydown', e => {
+    e.stopPropagation(); sugField = f;
+    if (e.key === 'ArrowDown') { sugIdx = Math.min(sugItems.length - 1, sugIdx + 1); renderSug(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sugIdx = Math.max(0, sugIdx - 1); renderSug(); e.preventDefault(); }
+    else if (e.key === 'Enter') { pickSug(sugIdx); e.preventDefault(); }
+    else if (e.key === 'Escape') { box.classList.remove('show'); q.blur(); }
+  });
+}
+$('fromme').onmousedown = e => e.preventDefault();
+$('fromme').onclick = useMyLocation;
+$('fromx').onclick = clearOrig;
+$('destx').onclick = clearDest;
+updateFromUI();
 function syncLineButtons() {
   for (const [n, b] of busButtons) {
     b.classList.toggle('sel', S.hl.has(n));
@@ -1506,15 +2471,7 @@ function syncLineButtons() {
     ? sel.map(l => `<b style="color:${l.c}">Línea ${l.n}</b> ${l.l}`).join('<br>') + '<br>Mayús + clic para añadir más líneas.'
     : 'Pulsa una línea (o un tren en el mapa) para resaltarla.';
 }
-function setStyle(v) {
-  S.icons = v === 'icons';
-  document.querySelectorAll('#style button').forEach(b => {
-    b.classList.toggle('act', b.dataset.style === v);
-    b.setAttribute('aria-checked', b.dataset.style === v);
-  });
-}
-document.querySelectorAll('#style button').forEach(b => b.onclick = () => setStyle(b.dataset.style));
-setStyle('icons');
+S.icons = true;                       // vehicles are always drawn as icons (trains) and line numbers (buses)
 function setSize(v) {                 // canvas size, only from the URL now (?size=1920x1080)
   const keep = { cx: S.cx, cy: S.cy, metresAcross: Math.min(S.W, S.H) / S.scale };
   S.fixed = v === 'window' ? null : v.split('x').map(Number);
@@ -1523,29 +2480,48 @@ function setSize(v) {                 // canvas size, only from the URL now (?si
   dirtyBase = true;
 }
 function syncUI() {
-  $('play').textContent = S.playing ? '❚❚' : '▶';
-  $('tlabel').textContent = fmt(S.t);
-  $('now').classList.toggle('live', S.live);
-  $('now').textContent = S.live ? '● En directo' : '● Ahora';
-  if (document.activeElement !== timeIn) timeIn.value = S.t;
+  $('tlabel').textContent = fmtS(S.t);
+  const now = performance.now();
+  if (!syncUI.last || now - syncUI.last > 250) {           // counters + curve 4× a second is plenty
+    syncUI.last = now;
+    const h = hudItems().map(([col, txt]) => `<span><i style="background:${col}"></i>${txt}</span>`).join('');
+    if (h !== syncUI.counts) { $('counts').innerHTML = h; syncUI.counts = h; if (isSheet() && typeof fitSheet === 'function') fitSheet(); }
+    const st = subtitle(); if (st !== syncUI.sub) { $('psub').textContent = st; syncUI.sub = st; }
+  }
 }
 
-function togglePanel() { $('panel').classList.toggle('hidden'); }
+function togglePanel() { const h = $('panel').classList.toggle('hidden'); $('panelhint').classList.toggle('show', h); dirtyBase = true; }
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && CARD) { closeCard(); return; }
   if (e.target.tagName === 'SELECT') return;
-  if (e.code === 'Space') { S.live = false; S.playing = !S.playing; e.preventDefault(); }
-  else if (e.key === 'h' || e.key === 'H') togglePanel();
-  else if (e.key === 'ArrowRight') { S.live = false; S.t = Math.min(T1, S.t + 600); clearTrails(); }
-  else if (e.key === 'ArrowLeft') { S.live = false; S.t = Math.max(T0, S.t - 600); clearTrails(); }
+  if (e.key === 'h' || e.key === 'H') togglePanel();
 });
 
 // pan / zoom
 function canvasXY(e) { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) * S.W / r.width, (e.clientY - r.top) * S.H / r.height]; }
 let drag = null;
 let downAt = null;
-view.addEventListener('pointerdown', e => { drag = canvasXY(e); downAt = drag; view.classList.add('drag'); view.setPointerCapture(e.pointerId); });
+const touches = new Map();            // pointerId -> [x, y]; two fingers = pinch to zoom
+let pinch = null;
+view.addEventListener('pointerdown', e => {
+  touches.set(e.pointerId, canvasXY(e));
+  view.setPointerCapture(e.pointerId);
+  if (touches.size === 2) {
+    const [a, b] = [...touches.values()], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, scale: S.scale, wx: S.cx + (mx - S.W / 2) / S.scale, wy: S.cy - (my - S.H / 2) / S.scale };
+    drag = null; downAt = null; return;
+  }
+  drag = canvasXY(e); downAt = drag; view.classList.add('drag');
+});
+const endTouch = e => {
+  touches.delete(e.pointerId);
+  if (pinch && touches.size < 2) { pinch = null; const rest = [...touches.values()][0]; drag = rest || null; }
+};
+view.addEventListener('pointercancel', e => { endTouch(e); drag = null; view.classList.remove('drag'); });
 view.addEventListener('pointerup', e => {
+  const wasPinch = !!pinch || touches.size > 1;
+  endTouch(e);
+  if (wasPinch || touches.size) return;
   drag = null; view.classList.remove('drag');
   const [x, y] = canvasXY(e);
   if (!downAt || Math.hypot(x - downAt[0], y - downAt[1]) > 5) return;
@@ -1554,7 +2530,6 @@ view.addEventListener('pointerup', e => {
     if (ROUTE) frameRoute(); else flyTo(ME.x, ME.y, Math.min(S.W, S.H) / 3500);
     return;
   }
-  for (const [px, py, r, n] of legendHits) if (Math.hypot(x - px, y - py) <= r) return toggleLine(n, multi);
   const kb = S.stops && S.layers.emt && hlActive ? busStopAt(x, y) : -1;
   if (kb >= 0) return openCard(kb, 'bus');           // bus stop of a highlighted line: next buses
   if (S.layers.emt) {                                // a bus: show its line
@@ -1586,6 +2561,13 @@ view.addEventListener('pointerup', e => {
 });
 view.addEventListener('pointermove', e => {
   const [x, y] = canvasXY(e);
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [x, y]);
+  if (pinch && touches.size === 2) {
+    const [a, b] = [...touches.values()], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    S.scale = Math.max(.004 * DPR, Math.min(4 * DPR, pinch.scale * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d));
+    S.cx = pinch.wx - (mx - S.W / 2) / S.scale; S.cy = pinch.wy + (my - S.H / 2) / S.scale;
+    dirtyBase = true; clearTrails(); return;
+  }
   if (drag) {
     S.cx -= (x - drag[0]) / S.scale; S.cy += (y - drag[1]) / S.scale; drag = [x, y];
     dirtyBase = true; clearTrails(); $('tip').style.display = 'none'; return;
@@ -1598,7 +2580,7 @@ view.addEventListener('wheel', e => {
   const [x, y] = canvasXY(e);
   const wx = S.cx + (x - S.W / 2) / S.scale, wy = S.cy - (y - S.H / 2) / S.scale;
   S.scale *= Math.exp(-e.deltaY * .0015);
-  S.scale = Math.max(.004, Math.min(2, S.scale));
+  S.scale = Math.max(.004 * DPR, Math.min(4 * DPR, S.scale));   // up to 4 px per metre (was 2): a couple of blocks fill the screen
   S.cx = wx - (x - S.W / 2) / S.scale; S.cy = wy + (y - S.H / 2) / S.scale;
   dirtyBase = true; clearTrails();
 }, { passive: false });
@@ -1639,13 +2621,10 @@ resize();
 VIEWS.madrid();
 const params = new URLSearchParams(location.search);
 if (params.get('t')) { S.t = hm(params.get('t')); S.live = false; }
-if (params.get('speed')) { S.speed = +params.get('speed'); S.live = false; }
-$('speed').value = String(S.speed);
 if (params.get('view') && VIEWS[params.get('view')]) VIEWS[params.get('view')]();
 if (params.get('panel') === '0') togglePanel();
 if (params.get('paused') === '1') S.playing = false;
-if (params.get('icons') === '0') setStyle('dots');
-setMode(params.get('mode') === 'bus' || !modesPresent.includes('metro') ? 'emt' : 'metro');
+setMode(params.get('mode') === 'metro' && modesPresent.includes('metro') ? 'metro' : 'emt');
 if (params.get('lines')) { params.get('lines').split(',').forEach(n => S.hl.add(n)); updateHL(); }
 if (params.get('size')) setSize(params.get('size'));
 if (params.get('geo') !== '0') {

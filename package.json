@@ -1,0 +1,6 @@
+{
+  "name": "quepasapormadrid",
+  "private": true,
+  "description": "Qué pasa por Madrid: Metro de Madrid y EMT en movimiento sobre el mapa",
+  "engines": { "node": ">=18" }
+}

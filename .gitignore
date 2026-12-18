@@ -6,3 +6,6 @@ data/raw/
 web/data/day.js
 __pycache__/
 .DS_Store
+emt_*.json
+.vercel
+node_modules/
