@@ -57,8 +57,9 @@ pequeña tarjeta arriba «Pulsa H para ver el panel».
   mapa (y otra vez para ver la ruta entera).
   Los tramos a pie se dibujan con puntos; con `?walk=step1` (huellas en fila), `feet`, `step2`, `step3`,
   `arrows`, `dash` o `march` en la URL se ven otros estilos.
-- **Móvil.** En pantallas estrechas el panel se pliega abajo (título, hora y Bus/Metro) y se despliega a pantalla
-  completa con «Ver panel» / «Ocultar panel» (o al tocar un buscador). El destino tiene botón **Buscar**: calcula la
+- **Móvil.** En pantallas estrechas el mapa ocupa toda la pantalla y el panel queda como una barra fina «Ver panel»
+  abajo; al tocarla se despliega a pantalla completa («Ocultar panel» lo vuelve a plegar; también se abre al tocar un
+  buscador). El destino tiene botón **Buscar**: calcula la
   ruta y pliega el panel para enseñarla en el mapa. Pellizca para hacer zoom y arrastra con un dedo; la ficha de
   estación sale arriba a lo ancho; los encuadres usan el hueco libre sobre la hoja.
 - **Nombres de calles.** Aparecen al hacer zoom: primero las grandes (Castellana, Gran Vía, Alcalá…), luego

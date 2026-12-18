@@ -32,11 +32,12 @@
     background:#4f8cff; color:#fff; font:600 14px -apple-system, "Segoe UI", Inter, sans-serif; cursor:pointer; }
   /* phones: the panel becomes a bottom sheet; tap the bar to open / close it */
   @media (max-width: 700px) {
-    /* open: the whole screen; closed: down to the Bus / Metro buttons */
+    /* open: the whole screen; closed: a slim «Ver panel» bar at the bottom */
     #panel { left:0; right:0; top:0; bottom:0; width:auto; max-height:none; border-radius:0; border:0;
       padding:calc(4px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); background:var(--card); }
-    #panel.collapsed { top:auto; max-height:var(--collapsed, 220px); overflow:hidden; border-radius:16px 16px 0 0;
-      border-top:1px solid var(--line); padding-top:4px; background:var(--panel); }
+    #panel.collapsed { top:auto; max-height:calc(var(--collapsed, 40px) + env(safe-area-inset-bottom)); overflow:hidden;
+      border-radius:14px 14px 0 0; border-top:1px solid var(--line); padding:2px 16px env(safe-area-inset-bottom); background:var(--panel); }
+    #panel.collapsed #sheetbar { margin:0; height:34px; }
     #sheetbar { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:30px; margin:0 0 4px; padding:0;
       border:0; background:none; color:var(--dim); font:600 12px -apple-system, "Segoe UI", Inter, sans-serif; cursor:pointer; }
     #sheetbar .chev { width:18px; height:18px; transition:transform .2s; }
@@ -2428,8 +2429,8 @@ $('allBus').onclick = () => { S.hl.clear(); updateHL(); };
 if (!ADDR) $('dest').hidden = true;
 $('panelhint').onclick = togglePanel;
 // phone sheet: starts closed (title, clock and Bus/Metro visible); opens when you search or tap the bar
-function fitSheet() {                   // closed sheet = down to the Bus / Metro buttons
-  const m = $('modes'); $('panel').style.setProperty('--collapsed', (m.offsetTop + m.offsetHeight + 16 + 14) + 'px');
+function fitSheet() {                   // closed sheet = just the slim «Ver panel» bar: the map gets the whole screen
+  const b = $('sheetbar'); $('panel').style.setProperty('--collapsed', (b.offsetTop + b.offsetHeight + 2) + 'px');
 }
 function setSheet(open) {
   if (!isSheet()) return;
