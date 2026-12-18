@@ -247,6 +247,7 @@
   <div class="sep"></div>
   <div class="small" id="helpline">Arrastra para mover · rueda para zoom · H oculta el panel</div>
 </div>
+<script>if (innerWidth <= 700) document.getElementById('panel').classList.add('collapsed');   // phone: map first</script>
 
 <div id="tip"></div>
 <div id="toast"></div>
@@ -706,16 +707,17 @@ function busStopAt(x, y) {
   for (let k = 0; k < BUSSTOPS.length; k++) {
     const bx = busScreen[3 * k]; if (Number.isNaN(bx)) continue;
     const d = Math.hypot(bx - x, busScreen[3 * k + 1] - y);
-    if (d <= Math.max(busScreen[3 * k + 2] + 3 * U, 8 * U) && d < bd) { bd = d; best = k; }
+    if (d <= Math.max(busScreen[3 * k + 2] + 3 * U, 8 * U, hitSlop) && d < bd) { bd = d; best = k; }
   }
   return best;
 }
+let hitSlop = 0;                      // extra tap radius (canvas px) for fingers
 function stationAt(x, y) {
   let best = -1, bd = Infinity;
   for (let k = 0; k < STATIONS.length; k++) {
     const sxk = stScreen[3 * k]; if (Number.isNaN(sxk)) continue;
     const d = Math.hypot(sxk - x, stScreen[3 * k + 1] - y);
-    if (d <= Math.max(stScreen[3 * k + 2] + 3 * U, 8 * U) && d < bd) { bd = d; best = k; }
+    if (d <= Math.max(stScreen[3 * k + 2] + 3 * U, 8 * U, hitSlop) && d < bd) { bd = d; best = k; }
   }
   return best;
 }
@@ -2544,8 +2546,10 @@ view.addEventListener('pointerup', e => {
   endTouch(e);
   if (wasPinch || touches.size) return;
   drag = null; view.classList.remove('drag');
-  const [x, y] = canvasXY(e);
-  if (!downAt || Math.hypot(x - downAt[0], y - downAt[1]) > 5) return;
+  const [x, y] = canvasXY(e), finger = e.pointerType === 'touch' || e.pointerType === 'pen';
+  // a finger moves a little while tapping, and is much bigger than a mouse pointer
+  if (!downAt || Math.hypot(x - downAt[0], y - downAt[1]) > (finger ? 12 : 5) * DPR) return;
+  hitSlop = finger ? 20 * DPR : 0;
   const multi = e.shiftKey || e.metaKey || e.ctrlKey;
   if (ME.box && x >= ME.box[0] && x <= ME.box[2] && y >= ME.box[1] && y <= ME.box[3]) {   // "Estás aquí": walking route
     if (ROUTE) frameRoute(); else flyTo(ME.x, ME.y, Math.min(S.W, S.H) / 3500);
@@ -2554,7 +2558,7 @@ view.addEventListener('pointerup', e => {
   const kb = S.stops && S.layers.emt && hlActive ? busStopAt(x, y) : -1;
   if (kb >= 0) return openCard(kb, 'bus');           // bus stop of a highlighted line: next buses
   if (S.layers.emt) {                                // a bus: show its line
-    let bb = -1, bdd = (12 * U) ** 2;
+    let bb = -1, bdd = Math.max(12 * U, hitSlop) ** 2;
     for (let k = 0; k < nActive; k++) {
       if (tripMode[active[k]] !== MODE_IX.emt) continue;
       const d = (activeX[k] - x) ** 2 + (activeY[k] - y) ** 2;
@@ -2571,7 +2575,7 @@ view.addEventListener('pointerup', e => {
     updateHL();
     return;
   }
-  let best = -1, bd = (14 * U) ** 2;               // nearest train
+  let best = -1, bd = Math.max(14 * U, hitSlop) ** 2;   // nearest train
   for (let k = 0; k < nActive; k++) {
     if (tripMode[active[k]] === MODE_IX.emt) continue;
     const d = (activeX[k] - x) ** 2 + (activeY[k] - y) ** 2;
@@ -2639,7 +2643,7 @@ function hover(e, x, y) {
 // ---------------------------------------------------------------------------------------------- go
 addEventListener('resize', () => { if (!S.fixed) resize(); });
 resize();
-VIEWS.madrid();
+if (isSheet()) fitBox(-4500, -6500, 4500, 7500); else VIEWS.madrid();   // phone: the centre fills the narrow screen
 const params = new URLSearchParams(location.search);
 if (params.get('t')) { S.t = hm(params.get('t')); S.live = false; }
 if (params.get('view') && VIEWS[params.get('view')]) VIEWS[params.get('view')]();
