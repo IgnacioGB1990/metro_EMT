@@ -673,35 +673,13 @@ function drawStations(c) {
   }
   c.textBaseline = 'alphabetic';
 }
-// EMT stops: a little bus-shelter pictogram (roof + glass). All stops from BUS_STOP_ZOOM (css px per metre);
+// EMT stops: small white dots. All stops from BUS_STOP_ZOOM (css px per metre);
 // with lines highlighted, only their stops, outlined in the line colour.
 const BUS_STOP_ZOOM = .18;              // about three times the zoom of the opening view
-const stopSprites = new Map();
-function stopSprite(col, size) {
-  const key = col + '|' + Math.round(size);
-  let cv = stopSprites.get(key); if (cv) return cv;
-  const s = Math.round(size), pad = Math.ceil(s * .14), W = s + 2 * pad;
-  cv = document.createElement('canvas'); cv.width = cv.height = W;
-  const c = cv.getContext('2d'), u = s / 16;
-  c.translate(pad, pad);
-  c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 2.5 * u;
-  // white tile (the buses are blue badges, so stops read as something else), dark-blue shelter
-  c.fillStyle = '#f4f7fb'; c.beginPath(); c.roundRect(0, 0, s, s, 3.6 * u); c.fill(); c.shadowBlur = 0;
-  if (col) { c.lineWidth = 1.8 * u; c.strokeStyle = col; c.stroke(); }
-  const ink = '#1d4f9c';
-  c.fillStyle = ink;
-  c.beginPath(); c.roundRect(2 * u, 2.6 * u, 12 * u, 2.2 * u, .9 * u); c.fill();                       // roof
-  c.fillRect(3 * u, 4.8 * u, 1.3 * u, 8.8 * u); c.fillRect(11.7 * u, 4.8 * u, 1.3 * u, 8.8 * u);     // posts
-  c.fillStyle = 'rgba(29,79,156,.28)';
-  c.fillRect(4.8 * u, 5.6 * u, 2.9 * u, 5.4 * u); c.fillRect(8.3 * u, 5.6 * u, 2.9 * u, 5.4 * u);    // glass
-  c.fillStyle = ink; c.fillRect(4.4 * u, 11.6 * u, 7.2 * u, 1.2 * u);                                 // bench
-  stopSprites.set(key, cv);
-  return cv;
-}
 function drawBusStops(c) {
   busScreen.fill(NaN);
   const zs = S.scale / DPR, all = !hlActive;
-  const size = Math.max(10, Math.min(20, 8 + zs * 12)) * DPR, half = size / 2, labels = [];
+  const r = 2.6 * U * dotScale(), labels = [];
   // colour of the stop: the first highlighted line that calls there
   const colOf = new Map();
   if (!all) for (let p = 0; p < patShape.length; p++) {
@@ -714,10 +692,10 @@ function drawBusStops(c) {
     if (!all && !busHiStops[k]) continue;
     const b = BUSSTOPS[k], x = sx(b[0]), y = sy(b[1]);
     if (x < fL - 20 || y < -20 || x > S.W + 20 || y > fB + 20) continue;
-    const sp = stopSprite(colOf.get(k) || '', size), off = sp.width / 2;
-    c.drawImage(sp, x - off, y - off);
-    busScreen[3 * k] = x; busScreen[3 * k + 1] = y; busScreen[3 * k + 2] = half;
-    if (zs > (all ? .75 : .22)) labels.push([x, y, half, b[2]]);
+    c.beginPath(); c.arc(x, y, r, 0, 6.2832);                // a small dot, as before
+    c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.8 * U; c.strokeStyle = colOf.get(k) || '#8fc8ff'; c.stroke();
+    busScreen[3 * k] = x; busScreen[3 * k + 1] = y; busScreen[3 * k + 2] = r;
+    if (zs > (all ? .75 : .22)) labels.push([x, y, r, b[2]]);
   }
   const fs = Math.max(10, 11 * U), boxes = [[0, 0, fL, S.H], [0, fB, S.W, S.H]];
   c.font = `500 ${fs}px -apple-system, "Segoe UI", Inter, sans-serif`; c.textBaseline = 'middle'; c.lineJoin = 'round';
