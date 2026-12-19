@@ -62,6 +62,8 @@ pequeña tarjeta arriba «Pulsa H para ver el panel».
   buscador). El destino tiene botón **Buscar**: calcula la
   ruta y pliega el panel para enseñarla en el mapa. Pellizca para hacer zoom y arrastra con un dedo; la ficha de
   estación sale arriba a lo ancho; los encuadres usan el hueco libre sobre la hoja.
+- **Paradas de autobús.** En modo Bus, al acercarte aparecen todas las paradas de la EMT con un icono de marquesina;
+  al tocarlas se abre su ficha con las llegadas en tiempo real (o el horario programado si la API no responde).
 - **Nombres de calles.** Aparecen al hacer zoom: primero las grandes (Castellana, Gran Vía, Alcalá…), luego
   las normales y, muy cerca, las residenciales. Van en gris tenue, siguiendo la calle, sin pisarse entre ellas ni
   con las estaciones. Salen de OpenStreetMap (`pipeline/names.py` → `web/data/names.js`, 0,4 MB).

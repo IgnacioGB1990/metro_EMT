@@ -537,7 +537,8 @@ function renderBase() {
   }
   if (S.streets) drawStreetNames(c);
   if (S.stops) drawStations(c);
-  if (S.stops && S.layers.emt && hlActive) drawBusStops(c);
+  if (S.stops && S.layers.emt && (hlActive || S.scale / DPR >= BUS_STOP_ZOOM)) drawBusStops(c);
+  else busScreen.fill(NaN);
   dirtyBase = false;
 }
 
@@ -672,26 +673,53 @@ function drawStations(c) {
   }
   c.textBaseline = 'alphabetic';
 }
+// EMT stops: a little bus-shelter pictogram (roof + glass). All stops from BUS_STOP_ZOOM (css px per metre);
+// with lines highlighted, only their stops, outlined in the line colour.
+const BUS_STOP_ZOOM = .32;
+const stopSprites = new Map();
+function stopSprite(col, size) {
+  const key = col + '|' + Math.round(size);
+  let cv = stopSprites.get(key); if (cv) return cv;
+  const s = Math.round(size), pad = Math.ceil(s * .14), W = s + 2 * pad;
+  cv = document.createElement('canvas'); cv.width = cv.height = W;
+  const c = cv.getContext('2d'), u = s / 16;
+  c.translate(pad, pad);
+  c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 2.5 * u;
+  // white tile (the buses are blue badges, so stops read as something else), dark-blue shelter
+  c.fillStyle = '#f4f7fb'; c.beginPath(); c.roundRect(0, 0, s, s, 3.6 * u); c.fill(); c.shadowBlur = 0;
+  if (col) { c.lineWidth = 1.8 * u; c.strokeStyle = col; c.stroke(); }
+  const ink = '#1d4f9c';
+  c.fillStyle = ink;
+  c.beginPath(); c.roundRect(2 * u, 2.6 * u, 12 * u, 2.2 * u, .9 * u); c.fill();                       // roof
+  c.fillRect(3 * u, 4.8 * u, 1.3 * u, 8.8 * u); c.fillRect(11.7 * u, 4.8 * u, 1.3 * u, 8.8 * u);     // posts
+  c.fillStyle = 'rgba(29,79,156,.28)';
+  c.fillRect(4.8 * u, 5.6 * u, 2.9 * u, 5.4 * u); c.fillRect(8.3 * u, 5.6 * u, 2.9 * u, 5.4 * u);    // glass
+  c.fillStyle = ink; c.fillRect(4.4 * u, 11.6 * u, 7.2 * u, 1.2 * u);                                 // bench
+  stopSprites.set(key, cv);
+  return cv;
+}
 function drawBusStops(c) {
   busScreen.fill(NaN);
-  const ds = dotScale(), r = 2.6 * U * ds, labels = [];
+  const zs = S.scale / DPR, all = !hlActive;
+  const size = Math.max(11, Math.min(20, 9 + zs * 9)) * DPR, half = size / 2, labels = [];
   // colour of the stop: the first highlighted line that calls there
   const colOf = new Map();
-  for (let p = 0; p < patShape.length; p++) {
+  if (!all) for (let p = 0; p < patShape.length; p++) {
     const ro = patRoute[p];
     if (ROUTES[ro].m !== 'emt' || !routeHi[ro]) continue;
     for (let o = patOff[p]; o < patOff[p + 1]; o++) if (patStation[o] !== 65535 && !colOf.has(patStation[o])) colOf.set(patStation[o], busCol(ro));
   }
+  const [fL, , , fB] = freeArea();
   for (let k = 0; k < BUSSTOPS.length; k++) {
-    if (!busHiStops[k]) continue;
+    if (!all && !busHiStops[k]) continue;
     const b = BUSSTOPS[k], x = sx(b[0]), y = sy(b[1]);
-    if (x < -20 || y < -20 || x > S.W + 20 || y > S.H + 20) continue;
-    c.beginPath(); c.arc(x, y, r, 0, 6.2832);
-    c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.8 * U; c.strokeStyle = colOf.get(k) || '#8fc8ff'; c.stroke();
-    busScreen[3 * k] = x; busScreen[3 * k + 1] = y; busScreen[3 * k + 2] = r;
-    if (S.scale > .11) labels.push([x, y, r, b[2]]);
+    if (x < fL - 20 || y < -20 || x > S.W + 20 || y > fB + 20) continue;
+    const sp = stopSprite(colOf.get(k) || '', size), off = sp.width / 2;
+    c.drawImage(sp, x - off, y - off);
+    busScreen[3 * k] = x; busScreen[3 * k + 1] = y; busScreen[3 * k + 2] = half;
+    if (zs > (all ? .75 : .22)) labels.push([x, y, half, b[2]]);
   }
-  const fs = Math.max(10, 11 * U * Math.min(1.2, ds)), boxes = [[0, 0, 560 * U, 140 * U], [0, S.H - 330 * U, 640 * U, S.H]];
+  const fs = Math.max(10, 11 * U), boxes = [[0, 0, fL, S.H], [0, fB, S.W, S.H]];
   c.font = `500 ${fs}px -apple-system, "Segoe UI", Inter, sans-serif`; c.textBaseline = 'middle'; c.lineJoin = 'round';
   for (const [x, y, rr, name] of labels) {
     const w = c.measureText(name).width, tx = x + rr + 4 * U, box = [tx - 2, y - fs * .6, tx + w + 2, y + fs * .6];
@@ -1843,7 +1871,7 @@ function fetchLive(card) {
     if (d.ok) { card.live = d; card.liveRecv = performance.now(); card.liveErr = null; }
     else card.liveErr = d.error || 'error';
     renderCard(true);
-  }).catch(e => { if (CARD === card) { card.liveErr = 'el proxy no responde'; renderCard(true); } });
+  }).catch(e => { if (CARD === card) { card.liveErr = location.protocol === 'file:' ? 'el proxy no responde' : 'la EMT no responde'; renderCard(true); } });
 }
 function liveSecs(a) { return a.secs == null ? null : a.secs - (performance.now() - CARD.liveRecv) / 1000; }
 function liveHtml() {
@@ -2027,7 +2055,9 @@ function renderCard(force) {
     if (!lines.length) html += `<div class="foot">Ningún ${isBus ? 'autobús' : 'tren'} en la próxima hora y media.</div>`;
     html += `<div class="foot">Horario programado · ${S.speed <= 10 ? fmtS(S.t) : fmt(S.t)}${S.live ? ' · en directo' : ''}</div>`;
     if (isBus && CARD.liveErr) html += `<div class="foot">Tiempo real no disponible: ${CARD.liveErr}</div>`;
-    else if (isBus && !LIVE.ok) html += '<div class="foot">Para ver la EMT en tiempo real, abre el mapa con <code>python3 proxy.py</code>.</div>';
+    else if (isBus && !LIVE.ok) html += location.protocol === 'file:'
+      ? '<div class="foot">Para ver la EMT en tiempo real, abre el mapa con <code>python3 proxy.py</code>.</div>'
+      : '<div class="foot">Tiempo real de la EMT no disponible ahora mismo.</div>';
     else if (isBus && !S.live) html += '<div class="foot">El tiempo real solo se muestra en directo.</div>';
   }
   // walking route from my position (metro stations)
@@ -2527,6 +2557,7 @@ let downAt = null;
 const touches = new Map();            // pointerId -> [x, y]; two fingers = pinch to zoom
 let pinch = null;
 view.addEventListener('pointerdown', e => {
+  if (e.isPrimary) { touches.clear(); pinch = null; }
   touches.set(e.pointerId, canvasXY(e));
   view.setPointerCapture(e.pointerId);
   if (touches.size === 2) {
@@ -2540,7 +2571,8 @@ const endTouch = e => {
   touches.delete(e.pointerId);
   if (pinch && touches.size < 2) { pinch = null; const rest = [...touches.values()][0]; drag = rest || null; }
 };
-view.addEventListener('pointercancel', e => { endTouch(e); drag = null; view.classList.remove('drag'); });
+view.addEventListener('pointercancel', e => { endTouch(e); drag = null; downAt = null; view.classList.remove('drag'); });
+view.addEventListener('lostpointercapture', e => touches.delete(e.pointerId));
 view.addEventListener('pointerup', e => {
   const wasPinch = !!pinch || touches.size > 1;
   endTouch(e);
@@ -2555,8 +2587,8 @@ view.addEventListener('pointerup', e => {
     if (ROUTE) frameRoute(); else flyTo(ME.x, ME.y, Math.min(S.W, S.H) / 3500);
     return;
   }
-  const kb = S.stops && S.layers.emt && hlActive ? busStopAt(x, y) : -1;
-  if (kb >= 0) return openCard(kb, 'bus');           // bus stop of a highlighted line: next buses
+  const kb = S.stops && S.layers.emt ? busStopAt(x, y) : -1;
+  if (kb >= 0) return openCard(kb, 'bus');           // bus stop: next buses (real time when available)
   if (S.layers.emt) {                                // a bus: show its line
     let bb = -1, bdd = Math.max(12 * U, hitSlop) ** 2;
     for (let k = 0; k < nActive; k++) {
